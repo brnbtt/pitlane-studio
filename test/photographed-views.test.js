@@ -265,19 +265,19 @@ test('spoilers follow the rear shape: trunk lid, tailgate, or both when the body
   assert.ok(!sedan.includes('tailgate'), 'the tailgate wording is not sent for a sedan');
   // Unknown body style: both, so the model reads the rear from the photos.
   const unknown = wingLine(await prompt({ spoiler: 'wing' }));
-  assert.ok(unknown.includes('bolted to the trunk lid') && unknown.includes('If the car has a tailgate that carries the rear glass instead of a trunk lid: A GT wing on uprights does not suit a tailgate, so fit this instead: Replace the roof spoiler at the top of the tailgate with an aggressive raked roof spoiler'));
+  assert.ok(unknown.includes('bolted to the trunk lid'));
+  assert.match(unknown, /If the car has a tailgate that carries the rear glass instead of a trunk lid: .*seat the new leading edge flush against the top of the tailgate/);
   // Lip and roof spoiler have tailgate wording too; a ducktail does not fit a tailgate.
-  // On a tailgate the lip and roof spoiler are visible changes next to a factory roof spoiler.
   const lip = await prompt({ body: 'suv', spoiler: 'lip' });
-  assert.ok(lip.includes('Replace the roof spoiler at the top of the tailgate with a larger sport roof spoiler in body color'));
-  assert.ok(lip.includes('reaching 15 to 20 cm further back over the rear glass'));
-  assert.ok(lip.includes('the change must be obvious next to the photograph'));
-  // The roof spoiler is the aggressive step, still fixed to the roof edge.
+  assert.match(lip, /slim factory-style lip.*top edge of the tailgate above the rear glass/);
+  assert.ok(lip.includes('No endplates, upright fins, supports or gap beneath the mount.'));
+  // The sport spoiler is deeper than the lip, with the same low mount and normal occlusion.
   const roof = await prompt({ body: 'hatchback', spoiler: 'roof' });
-  assert.ok(roof.includes('an aggressive raked roof spoiler in body color'));
-  assert.ok(roof.includes('the blade tilts clearly upward toward the back, at about 20 degrees'), 'the profile, not the size, sets it apart from the lip');
-  assert.ok(roof.includes('no side plates, fins or pieces hanging down beside the rear glass'), 'nothing hangs down beside the glass');
-  assert.ok(roof.includes('never raised on uprights or stilts, never wider than the roof'));
+  assert.match(roof, /sport spoiler.*top edge of the moving tailgate immediately above the rear glass/);
+  assert.ok(roof.includes('All new surfaces sit behind the seam between the fixed roof and the moving hatch'));
+  assert.ok(roof.includes('shallow, even upturn across its trailing edge'));
+  assert.ok(roof.includes('identical tapered ends following the original hatch corners'));
+  assert.ok(roof.includes('a hidden far end is correct'), 'never exaggerate the spoiler to show the far end');
   assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { body: 'hatchback', spoiler: 'ducktail' })),
     '400 Ducktail does not fit this body style. Choose another rear spoiler.');
   assert.ok((await prompt({ body: 'sedan', spoiler: 'ducktail' })).includes('ducktail spoiler molded into the trunk lid'));
@@ -287,10 +287,11 @@ test('the Gloss black checkbox colors a new spoiler or the factory one and overr
   const prompt = async (fields) => (await captureRender([['photo', 'red']], 'preview', [], { paint: 'original', tint: 'dark', ...fields })).edit.prompt;
   const black = await prompt({ body: 'hatchback', spoiler: 'roof', 'spoiler-black': 'on' });
   const numbered = black.match(/^\d+\. .*$/gm);
-  assert.ok(numbered.some((line) => line.includes('an aggressive raked roof spoiler in body color')), 'the spoiler shape still travels');
+  assert.ok(numbered.some((line) => line.includes('one body-color sport spoiler')), 'the spoiler shape still travels');
   assert.ok(numbered.some((line) => line.startsWith('3. Make the rear spoiler gloss black')), 'the color comes right after the spoiler');
   assert.ok(black.includes('overrides any other color given for it, including body-color or carbon parts'));
-  assert.ok(black.includes('no black strip, rail or trim is added along the roof'), 'the black stays on the spoiler');
+  assert.ok(black.includes("Keep the spoiler's shape, height and attachment points exactly the same."));
+  assert.ok(black.includes('Stop the finish at the spoiler\'s mounting seam.'), 'the black stays on the spoiler');
   // On its own it blacks out the factory spoiler; unchecked it sends nothing.
   const factory = await prompt({ 'spoiler-black': 'on' });
   assert.ok(factory.includes('Make the rear spoiler gloss black: the new spoiler if one is fitted, otherwise the photographed roof or trunk spoiler'));
@@ -343,16 +344,16 @@ test('a four-view final places each photo at its angle and asks for every other 
   // Panels keep their scale: no zoom on photographed panels, margins everywhere, drawn panels at the same car height.
   assert.ok(edit.prompt.includes('the car keeps exactly the size and position it has in its source panel, with no zoom and no crop'));
   assert.ok(edit.prompt.includes('never touching or cut by a panel edge'));
-  // A requested rear part still shows in front panels, over the deck and through the glass.
-  assert.ok(edit.prompt.includes('a front three-quarter panel still shows any requested part at the rear'));
-  assert.ok(edit.prompt.includes('A part asked for by a numbered change follows real geometry, not the photograph'));
+  // Front panels keep the real mounting and only show what the camera can see.
+  assert.ok(edit.prompt.includes('A front three-quarter panel shows only the portion of a rear part that naturally clears the body'));
+  assert.ok(edit.prompt.includes('Do not raise, tilt, enlarge, or move a part just to expose it.'));
   assert.ok(edit.prompt.includes("the car's height in a drawn panel equals its height in the photographed panels"));
   assert.ok(edit.prompt.includes('- Top left: photographed. Keep the client\'s photo as framed, a front three-quarter view'));
   assert.ok(edit.prompt.includes('- Top right: empty. Render this same car, with the same build, in a side profile view'));
   assert.ok(edit.prompt.includes('- Bottom right: empty. Render this same car, with the same build, in a straight-on front view'));
   assert.ok(!edit.prompt.includes('Do not generate any extra angle'), 'the photographed-only final wording is replaced');
   // Drawn panels carry the build too, so rear parts are not dropped from a generated rear view.
-  assert.ok(edit.prompt.includes('a drawn rear panel shows the requested diffuser, exhaust tips and spoiler'));
+  assert.ok(edit.prompt.includes('A drawn rear panel shows the requested diffuser, exhaust tips and spoiler'));
   assert.ok(edit.prompt.includes('Wherever the rear bumper is visible, in a photograph or in a panel you are asked to draw'));
 });
 
