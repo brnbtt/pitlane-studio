@@ -1,12 +1,13 @@
-import { exec } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 import sharp from 'sharp';
 // Upload limits and the final frame are read once at startup; changing them needs a restart.
 import { FINAL_FRAME, MAX_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
-import { identifyVehicle, vehicleRecognitionConfigured, vehicleRecognitionModel } from './vehicle.js';
+import { azureHeaders } from './azure-auth.js';
+import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
+import { identifyVehicle } from './vehicle.js';
+import { estimateLabCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService } from './image-model-lab.js';
 
 // The browser always loads the current catalog, so the server validates every choice (parts,
 // body styles, view angles) against the same file, reloaded whenever catalog.js changes.
@@ -42,7 +43,7 @@ const previewModel = useMai ? process.env.AZURE_MAI_PREVIEW_DEPLOYMENT?.trim() |
 const imageQuality = process.env.IMAGE_QUALITY?.trim() || 'low';
 const azureApi = useMai ? `${azureResource}.services.ai.azure.com/mai` : `${azureResource}.openai.azure.com/openai`;
 const editsUrl = useAzure ? `https://${azureApi}/v1/images/edits` : 'https://api.openai.com/v1/images/edits';
-const runCommand = promisify(exec);
+const defaultImageService = { azure: useAzure, prefix, key: useAzure ? azureApiKey : apiKey, family: useMai ? 'mai' : 'gpt', url: editsUrl };
 // Any file directly inside public/ with one of these extensions is served, so a new design-bay
 // file works without touching the server. Names are plain (no folders, no dots before the
 // extension), so a request can never reach outside public/.
@@ -67,10 +68,11 @@ class RequestError extends Error {
   }
 }
 
-function configurationIssue() {
-  if (!useMai && !['low', 'medium', 'high'].includes(imageQuality)) {
+function configurationIssue(service = defaultImageService) {
+  if (service.family === 'gpt' && !['low', 'medium', 'high'].includes(imageQuality)) {
     return 'Set IMAGE_QUALITY to low, medium or high in .env, then restart.';
   }
+  if (service !== defaultImageService) return null;
   if (useAzure) {
     if (!/^[a-z0-9-]+$/i.test(azureResource) || !azureDeployment) {
       return `Set ${prefix}_RESOURCE to the resource subdomain and ${prefix}_DEPLOYMENT to the deployment name in .env, then restart.`;
@@ -81,21 +83,13 @@ function configurationIssue() {
   return null;
 }
 
-async function imageServiceHeaders() {
-  if (!useAzure) return { Authorization: `Bearer ${apiKey}` };
-  if (azureApiKey) return { 'api-key': azureApiKey };
-  // The command is fixed. The CLI handles sign-in and token renewal on the workstation.
+async function imageServiceHeaders({ azure, key, family }) {
+  if (!azure) return { Authorization: `Bearer ${key}` };
   try {
-    const { stdout } = await runCommand(
-      'az account get-access-token --resource https://cognitiveservices.azure.com/ --query accessToken -o tsv --only-show-errors',
-      { timeout: 30_000, windowsHide: true }
-    );
-    const token = stdout.trim();
-    if (token) return { Authorization: `Bearer ${token}` };
-  } catch {
-    // CLI diagnostics can contain account details; return an actionable message instead.
+    return await azureHeaders(key, family === 'flux');
+  } catch (error) {
+    throw new RequestError(503, error.message);
   }
-  throw new RequestError(503, 'Azure CLI could not provide a token. Check that az is installed and run az login on the studio workstation.');
 }
 
 function sendJson(res, status, data) {
@@ -291,12 +285,22 @@ async function frameFinalPng(bytes) {
   }).png().toBuffer();
 }
 
-async function renderCar(req, res) {
-  const issue = configurationIssue();
-  if (issue) throw new RequestError(503, issue);
+async function renderCar(req, res, lab = false) {
+  if (!lab) {
+    const issue = configurationIssue();
+    if (issue) throw new RequestError(503, issue);
+  }
   const form = await readForm(req);
+  const override = lab && form.has('image-model');
+  const service = override ? modelLabService(form.get('image-model')) : defaultImageService;
+  if (!service) throw new RequestError(400, 'Choose an available image editing model in the lab.');
+  if (lab) {
+    const issue = configurationIssue(service);
+    if (issue) throw new RequestError(503, issue);
+  }
   const output = form.get('output') ?? 'preview';
   if (!['preview', 'sheet'].includes(output)) throw new RequestError(400, 'Choose a preview or a studio sheet.');
+  const model = service.id ?? (output === 'preview' ? previewModel : finalModel);
   const references = form.getAll('reference');
   const angles = form.getAll('angle');
   const layouts = form.getAll('layout');
@@ -325,62 +329,79 @@ async function renderCar(req, res) {
   if (products.length && !product) throw new RequestError(400, 'Choose which part your product replaces.');
   const photos = [...layouts, form.get('photo'), ...angles, ...references, ...designs, ...products];
   if (photos.length > MAX_EDIT_IMAGES) throw new RequestError(400, `The image service takes at most ${MAX_EDIT_IMAGES} images per edit.`);
+  if (service.maxImages && photos.length > service.maxImages) {
+    throw new RequestError(400, `${model} edits only one image. Try one photo without product or wheel references.`);
+  }
   for (const photo of photos) {
     if (!(photo instanceof File) || !PHOTO_TYPES.includes(photo.type) || !photo.size) {
       throw new RequestError(400, 'Choose JPEG, PNG or WebP car photos.');
     }
-    if (useMai && photo.type === 'image/webp') throw new RequestError(415, 'MAI requires JPEG or PNG. Load the WebP in the design bay to convert it.');
+    if (service.family !== 'gpt' && photo.type === 'image/webp') {
+      const family = service.family === 'mai' ? 'MAI' : 'FLUX';
+      throw new RequestError(415, `${family} requires JPEG or PNG. Load the WebP in the design bay to convert it.`);
+    }
     if (photo.size > MAX_PHOTO_BYTES) throw new RequestError(413, 'Each photo must be no larger than 8 MB.');
   }
   // The declared type is only the browser's claim; check that each file really is that image.
+  const referenceSizes = [];
   for (const photo of photos) {
-    let format;
+    let metadata;
     try {
-      ({ format } = await sharp(Buffer.from(await photo.arrayBuffer())).metadata());
+      metadata = await sharp(Buffer.from(await photo.arrayBuffer())).metadata();
     } catch {
-      format = null;
+      metadata = null;
     }
-    if (`image/${format}` !== photo.type) throw new RequestError(400, 'One of the photos could not be opened. Choose it again.');
+    if (`image/${metadata?.format}` !== photo.type) throw new RequestError(400, 'One of the photos could not be opened. Choose it again.');
+    referenceSizes.push(metadata);
   }
 
-  const edit = new FormData();
-  edit.set('prompt', await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, product));
+  const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, product);
   if (output === 'sheet') {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
       photos[0] = new Blob([source], { type: 'image/png' });
+      referenceSizes[0] = FINAL_FRAME;
     } catch {
       throw new RequestError(400, 'Could not open the main image for the 16:9 final. Choose it again.');
     }
   }
-  const imageField = useMai || photos.length === 1 ? 'image' : 'image[]';
-  const primaryName = multiView ? 'source-layout' : 'car';
-  photos.forEach((photo, index) => {
-    const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product' : `reference-${index}`;
-    edit.append(imageField, photo, `${name}.${photo.type.split('/')[1]}`);
-  });
-  const model = output === 'preview' ? previewModel : finalModel;
-  edit.set('model', model);
-  if (!useMai) {
-    edit.set('n', '1');
-    edit.set('size', 'auto');
-    edit.set('quality', imageQuality);
-    edit.set('output_format', 'png');
+  let edit;
+  if (service.family === 'flux') {
+    edit = await fluxEditBody(model, prompt, photos);
+  } else {
+    edit = new FormData();
+    edit.set('prompt', prompt);
+    edit.set('model', model);
+    const imageField = service.family === 'mai' || photos.length === 1 ? 'image' : 'image[]';
+    const primaryName = multiView ? 'source-layout' : 'car';
+    photos.forEach((photo, index) => {
+      const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product' : `reference-${index}`;
+      edit.append(imageField, photo, `${name}.${photo.type.split('/')[1]}`);
+    });
+    if (service.family === 'gpt') {
+      edit.set('n', '1');
+      edit.set('size', 'auto');
+      edit.set('quality', imageQuality);
+      edit.set('output_format', 'png');
+    }
   }
 
   let result;
+  let apiStarted;
   try {
-    const headers = await imageServiceHeaders();
-    const response = await fetch(editsUrl, {
+    const headers = await imageServiceHeaders(service);
+    if (service.family === 'flux') headers['Content-Type'] = 'application/json';
+    apiStarted = performance.now();
+    const response = await fetch(service.url, {
       method: 'POST', headers, body: edit, redirect: 'error',
       signal: AbortSignal.timeout(240_000)
     });
     if (!response.ok) {
-      if (useAzure && [401, 403].includes(response.status)) {
-        if (azureApiKey) throw new RequestError(502, `Azure denied the edit. Check that ${prefix}_API_KEY belongs to the configured resource and key access is enabled.`);
+      if (service.azure && [401, 403].includes(response.status)) {
+        if (service.key) throw new RequestError(502, `Azure denied the edit. Check that ${service.prefix}_API_KEY belongs to the configured resource and key access is enabled.`);
         throw new RequestError(502, 'Azure denied the edit. Check the az login account and its inference access to this Foundry resource.');
       }
-      if (useAzure && response.status === 404) throw new RequestError(502, `Azure could not find the image deployment “${model}”. Check the resource and deployment names in .env.`);
+      if (service.azure && response.status === 404) throw new RequestError(502, `Azure could not find the image deployment “${model}”. Check the resource and deployment names in .env.`);
       if ([401, 403].includes(response.status)) throw new RequestError(502, 'Check the studio API key and its image model access.');
       if (response.status === 429) throw new RequestError(429, 'The render limit was reached. Check the API quota or try later.');
       if (response.status === 400) throw new RequestError(422, 'The image service declined the edit. Check the photo and configured model.');
@@ -392,9 +413,25 @@ async function renderCar(req, res) {
     if (error.name === 'TimeoutError') throw new RequestError(504, 'The render timed out. Try again later.');
     throw new RequestError(502, 'Could not reach the image service. Check the connection and try again.');
   }
+  const seconds = (performance.now() - apiStarted) / 1000;
   const image = result?.data?.[0]?.b64_json;
   if (!image) throw new RequestError(502, 'The image service returned no concept. Try again.');
   let png = Buffer.from(image, 'base64');
+  if (lab) {
+    let nativeSize;
+    try {
+      nativeSize = await sharp(png).metadata();
+    } catch {
+      throw new RequestError(502, 'The image service returned an unreadable image.');
+    }
+    const cost = service.azure ? estimateLabCost(model, result.usage, nativeSize, referenceSizes) : null;
+    if (cost) {
+      res.setHeader('X-Pitlane-Cost-Usd', cost.usd.toFixed(5));
+      if (cost.outputOnly) res.setHeader('X-Pitlane-Cost-Basis', 'output-only');
+    }
+    res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
+    res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
+  }
   if (output === 'sheet') {
     try {
       png = await frameFinalPng(png);
@@ -409,9 +446,9 @@ async function renderCar(req, res) {
 // Vehicle recognition: one photo in, a typed make, model family and body style out. The catalog
 // and the decision model are optional; without a key the design bay hides the button and this
 // route explains why instead of calling anything.
-async function recognizeVehicle(req, res) {
-  if (!vehicleRecognitionConfigured) {
-    throw new RequestError(503, 'Set OPENCODE_API_KEY in .env and restart to recognize the car from a photo.');
+async function recognizeVehicle(req, res, lab = false) {
+  if (!(lab ? labDecisionConfigured : vehicleRecognitionConfigured)) {
+    throw new RequestError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   }
   const form = await readForm(
     req,
@@ -431,13 +468,31 @@ async function recognizeVehicle(req, res) {
     if (photo.size > MAX_PHOTO_BYTES) throw new RequestError(413, 'Each photo must be no larger than 8 MB.');
   }
   const { BODY_STYLES } = await currentCatalog();
+  const defaultModel = lab ? labDecisionModel : vehicleRecognitionModel;
+  const model = lab && form.has('decision-model') ? form.get('decision-model') : defaultModel;
+  if (model !== defaultModel && !decisionLabCatalog().some(({ id, available }) => id === model && available)) {
+    throw new RequestError(400, 'Choose an available decision model in the lab.');
+  }
+  const checkPhotos = form.get('check') === 'photos';
+  const stats = { model, calls: 0, milliseconds: 0, cost: 0 };
+  const onDecision = lab ? (response, milliseconds) => {
+    const cost = decisionListCost(model, response);
+    stats.calls += 1;
+    stats.milliseconds += milliseconds;
+    stats.cost = stats.cost === null || cost === null ? null : stats.cost + cost;
+  } : undefined;
   let result;
   try {
-    result = await identifyVehicle({ files: photos, bodyStyles: BODY_STYLES, checkPhotos: form.get('check') === 'photos' });
+    result = await identifyVehicle({ files: photos, bodyStyles: BODY_STYLES, checkPhotos, model, onDecision });
   } catch (error) {
+    if (lab && error.status) {
+      sendJson(res, error.status, { error: error.message, decisionLab: stats });
+      return;
+    }
     if (error.status) throw new RequestError(error.status, error.message);
     throw error;
   }
+  if (lab) result.decisionLab = stats;
   sendJson(res, 200, result);
 }
 
@@ -449,14 +504,21 @@ const server = createServer(async (req, res) => {
     const allowedHosts = [`127.0.0.1${portSuffix}`, `localhost${portSuffix}`];
     if (!allowedHosts.includes(req.headers.host)) throw new RequestError(403, 'Use the local studio address.');
     const pathname = new URL(req.url, 'http://localhost').pathname;
-    if (req.method === 'POST' && pathname === '/api/render') {
+    if (req.method === 'POST' && (pathname === '/api/render' || (modelLabEnabled && pathname === '/api/dev/render'))) {
       assertSameOrigin(req);
-      await renderCar(req, res);
+      await renderCar(req, res, pathname === '/api/dev/render');
       return;
     }
-    if (req.method === 'POST' && pathname === '/api/identify-vehicle') {
+    if (req.method === 'GET' && modelLabEnabled && pathname === '/api/dev/models') {
+      sendJson(res, 200, {
+        models: modelLabCatalog(), imageQuality, previewModel, finalModel,
+        decisionModels: decisionLabCatalog(), decisionModel: labDecisionModel, decisionEnabled: labDecisionConfigured
+      });
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/api/identify-vehicle' || (modelLabEnabled && pathname === '/api/dev/identify-vehicle'))) {
       assertSameOrigin(req);
-      await recognizeVehicle(req, res);
+      await recognizeVehicle(req, res, pathname === '/api/dev/identify-vehicle');
       return;
     }
     if (req.method === 'GET' && pathname === '/api/status') {

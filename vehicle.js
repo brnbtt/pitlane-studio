@@ -1,15 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { azureHeaders } from './azure-auth.js';
+import { decisionAnswers, decisionRequest, decisionService, vehicleRecognitionModel } from './decision-models.js';
 
-// Optional vehicle recognition. The studio sends the client's photo to Jev, a System One decision
-// model on OpenCode Go, and gets typed answers back: the make, the model family and the body style.
+// Optional vehicle recognition gets typed answers from a decision model: the make, the model
+// family and the body style.
 // The choice lists come from the FIPE catalog (Brazil), which is free and needs no key.
-const decisionKey = (process.env.OPENCODE_API_KEY || '').trim();
-const decisionUrl = process.env.VEHICLE_DECISION_URL?.trim() || 'https://opencode.ai/inference/go/systemone/v1/systemone';
-const decisionModel = process.env.VEHICLE_DECISION_MODEL?.trim() || 'jev-1.14';
 const catalogBase = (process.env.VEHICLE_CATALOG_URL?.trim() || 'https://fipe.parallelum.com.br/api/v1/carros').replace(/\/+$/, '');
 // A second, independent catalog service. The free FIPE endpoints throttle anonymous traffic; when
 // the first one answers 429 the studio still gets the same brand codes and model names from here.
@@ -23,9 +21,6 @@ export const catalogFilePath = catalogFileSetting === 'off'
   : catalogFileSetting
     ? resolve(catalogFileSetting)
     : fileURLToPath(new URL('./.cache/fipe-catalog.json', import.meta.url));
-
-export const vehicleRecognitionConfigured = Boolean(decisionKey);
-export const vehicleRecognitionModel = decisionModel;
 
 // The decision API takes JPEG or PNG, 280 to 1568 pixels per side. Photos are resized here so a
 // phone photo of any size is accepted.
@@ -376,29 +371,14 @@ async function decisionJpeg(file) {
   return prepared.data;
 }
 
-// One System One request: the photos as assets, typed questions, typed answers back. Images are an
-// early feature upstream, so the danger-zone header is required on every request that carries one.
-async function decide(stateFor, questions, jpegs) {
-  const references = jpegs.map(() => randomUUID());
-  const assets = {};
-  jpegs.forEach((jpeg, index) => {
-    assets[references[index]] = { type: 'image', format: 'jpg', data_base64: jpeg.toString('base64') };
-  });
-  const body = {
-    model: decisionModel,
-    state: stateFor(references),
-    assets,
-    questions
-  };
+async function decide({ service, headers, onDecision }, stateFor, questions, jpegs) {
+  const body = decisionRequest(service, stateFor, questions, jpegs);
   let response;
+  const started = performance.now();
   try {
-    response = await fetch(decisionUrl, {
+    response = await fetch(service.url, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${decisionKey}`,
-        'Content-Type': 'application/json',
-        'TypeSafe-Danger-Zone-Images': 'true'
-      },
+      headers,
       body: JSON.stringify(body),
       redirect: 'error',
       signal: AbortSignal.timeout(30_000)
@@ -408,8 +388,11 @@ async function decide(stateFor, questions, jpegs) {
   }
   if (!response.ok) {
     if ([401, 403].includes(response.status)) {
-      throw new VehicleError(502, 'OpenCode Go denied the decision request. Check OPENCODE_API_KEY in .env.');
+      throw new VehicleError(502, service.azure
+        ? 'Azure denied the decision request. Check the resource key or the Azure CLI account’s inference access.'
+        : 'OpenCode Go denied the decision request. Check OPENCODE_API_KEY in .env.');
     }
+    if (response.status === 404 && service.azure) throw new VehicleError(502, `Azure could not find “${service.deployment}” at the configured decision endpoint.`);
     if (response.status === 429) throw new VehicleError(429, 'The decision model limit was reached. Try again later.');
     if (response.status === 413) throw new VehicleError(422, 'That photo is too large for the decision model. Choose a smaller photo.');
     if (response.status === 400) throw new VehicleError(422, 'The decision model declined this photo. Use a JPEG or PNG with the whole car in frame.');
@@ -421,10 +404,15 @@ async function decide(stateFor, questions, jpegs) {
   } catch {
     throw new VehicleError(502, 'The decision model returned unreadable data.');
   }
-  if (!result?.answers || typeof result.answers !== 'object') {
+  const answers = decisionAnswers(service.protocol, result);
+  if (!answers || typeof answers !== 'object') {
     throw new VehicleError(502, 'The decision model returned no answer.');
   }
-  return result.answers;
+  onDecision?.(result, performance.now() - started);
+  if (service.azure && Object.keys(questions).some((name) => answers[name]?.type !== questions[name].type)) {
+    throw new VehicleError(422, 'The decision model did not answer all questions. Try a clearer photo or another model.');
+  }
+  return answers;
 }
 
 const round = (value) => Math.round(value * 100) / 100;
@@ -443,15 +431,25 @@ function alternatives(answer, options) {
     .slice(0, 2);
 }
 
-export async function identifyVehicle({ files, bodyStyles, checkPhotos = false }) {
-  if (!decisionKey) throw new VehicleError(503, 'Set OPENCODE_API_KEY in .env and restart to recognize the car from a photo.');
+export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision }) {
+  const service = decisionService(model);
+  if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
+  if (checkPhotos && jpegs.length < 2) return { sameModel: 1 };
+  let headers;
+  try {
+    headers = service.azure ? await azureHeaders(service.key) : { Authorization: `Bearer ${service.key}` };
+  } catch (error) {
+    throw new VehicleError(503, error.message);
+  }
+  headers['Content-Type'] = 'application/json';
+  if (service.protocol === 'jev') headers['TypeSafe-Danger-Zone-Images'] = 'true';
+  const request = { service, headers, onDecision };
 
   // The photo check only answers whether the set is one car; the studio runs it when photos are
   // added, so loading another car's picture cannot silently share the first car's identity.
   if (checkPhotos) {
-    if (jpegs.length < 2) return { sameModel: 1 };
-    const answer = await decide(
+    const answer = await decide(request,
       (references) => ({ market: 'Brazil', photos: references }),
       { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } },
       jpegs
@@ -493,17 +491,17 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false }
   if (jpegs.length > 1) {
     firstQuestions.same_model = { type: 'noul', instructions: SAME_MODEL_QUESTION };
   }
-  const first = await decide((references) => ({ market: 'Brazil', photos: references }), firstQuestions, jpegs);
+  const first = await decide(request, (references) => ({ market: 'Brazil', photos: references }), firstQuestions, jpegs);
   const sameModel = jpegs.length > 1 ? round(Number(first?.same_model?.noul) || 0) : 1;
 
   const carScore = Number(first?.clear_car?.noul);
   if (!(carScore >= MIN_CAR)) {
-    throw new VehicleError(422, 'Jev could not see a whole car in this photo. Use a photo with the whole car in frame.');
+    throw new VehicleError(422, 'The decision model could not see a whole car in this photo. Use a photo with the whole car in frame.');
   }
   const makeConfidence = Number(first?.make?.confidence) || 0;
   const make = makeOptions.get(first?.make?.choice);
   if (!make || makeConfidence < MIN_MAKE) {
-    throw new VehicleError(422, 'Jev could not match this car to a make in the FIPE catalog. Type the make and model instead.');
+    throw new VehicleError(422, 'The decision model could not match this car to a make in the FIPE catalog. Type the make and model instead.');
   }
   const style = bodyStyles.find((candidate) => candidate.id === first?.body?.choice);
   const bodyConfidence = Number(first?.body?.confidence) || 0;
@@ -519,7 +517,7 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false }
   }
   modelCriteria.other = 'A model that is not in this list.';
 
-  const second = await decide((references) => ({ market: 'Brazil', make: make.name, preview: references[0] }), {
+  const second = await decide(request, (references) => ({ market: 'Brazil', make: make.name, preview: references[0] }), {
     model: {
       type: 'choice',
       instructions: `Which ${make.name} model family is the car shown in \`preview\`? Match its body shape, size and number of doors. Ignore the color, the trim and the engine of the photographed car.`,
@@ -542,6 +540,6 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false }
     options: families,
     sameModel,
     catalog: 'FIPE',
-    engine: decisionModel
+    engine: model
   };
 }

@@ -120,6 +120,107 @@ function addDevPanel() {
   });
 }
 
+// ---- Model lab -------------------------------------------------------------------------
+
+const usd = (value, decimals = 4) => `$${Number(value).toFixed(decimals)}`;
+
+function imagePrice({ family, price, generationOnly }) {
+  if (price.flat) return `${usd(price.flat, 2)} per ${generationOnly ? 'generation' : 'edit'}`;
+  if (price.first) return `~${usd(price.first + price.ref, 3)} · 1 MP out + one 1 MP photo`;
+  const quality = family === 'gpt' ? 'low, ' : '';
+  return `~${usd(price.squareOutput)} · ${quality}1024² output only`;
+}
+
+async function addModelLab() {
+  const response = await fetch('/api/dev/models');
+  if (!response.ok) return;
+  const config = await response.json();
+  const lab = document.createElement('details');
+  lab.id = 'model-lab';
+  lab.dataset.decisionEnabled = config.decisionEnabled;
+  lab.open = true;
+  lab.style.cssText = 'border:1px dashed var(--line-strong);border-radius:8px;padding:.65rem;display:grid;min-width:0';
+  lab.innerHTML = `
+    <summary class="micro" style="cursor:pointer">Model lab · local testing</summary>
+    <div style="display:grid;gap:.45rem;margin-top:.5rem">
+      <label for="lab-image-model">Image model</label>
+      <select id="lab-image-model" style="width:100%;min-width:0" aria-describedby="lab-image-info"></select>
+      <p class="help" id="lab-image-info"></p>
+      <p class="help" id="lab-preview-run" aria-live="polite" hidden></p>
+      <p class="help" id="lab-final-run" aria-live="polite" hidden></p>
+      <label for="lab-decision-model">Vehicle decision model</label>
+      <select id="lab-decision-model" style="width:100%;min-width:0" aria-describedby="lab-decision-info"></select>
+      <p class="help" id="lab-decision-info"></p>
+      <p class="help" id="lab-decision-run" aria-live="polite" hidden></p>
+    </div>`;
+  const node = (id) => lab.querySelector(`#${id}`);
+  const image = node('lab-image-model');
+  image.add(new Option('Studio defaults (preview / final)', ''));
+  for (const model of config.models) {
+    const option = new Option(`${model.id} · ${imagePrice(model)}${model.available ? '' : ' · unavailable'}`, model.id);
+    option.disabled = !model.available;
+    option.dataset.family = model.family;
+    image.add(option);
+  }
+  const showImagePrice = () => {
+    const model = config.models.find(({ id }) => id === image.value);
+    byId('render').querySelector('small').textContent = model ? 'Same photo angle' : 'Same angle · fast model';
+    byId('render-sheet').querySelector('small').textContent = model ? '1920 × 1080 PNG' : 'High quality · 1920 × 1080';
+    if (model) {
+      const { family, price } = model;
+      const rate = price.squareOutput ? ` USD / 1M tokens: ${usd(price.text, 2)} text in, ${usd(price.image, 2)} image in, ${usd(price.output, 2)} image out.` : '';
+      const quality = family === 'gpt' ? ` Render quality: ${config.imageQuality}.` : '';
+      node('lab-image-info').textContent = `${model.note}${rate}${quality}`;
+      return;
+    }
+    const summary = (id) => {
+      const entry = config.models.find((candidate) => candidate.id === id);
+      return entry ? `${id} (${imagePrice(entry)})` : id;
+    };
+    node('lab-image-info').textContent = `Preview: ${summary(config.previewModel)}. Final: ${summary(config.finalModel)}.`;
+  };
+  image.addEventListener('change', showImagePrice);
+  showImagePrice();
+
+  const decision = node('lab-decision-model');
+  decision.add(new Option(`Lab default (${config.decisionModel})`, ''));
+  for (const model of config.decisionModels) {
+    const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input`, model.id);
+    option.disabled = !model.available;
+    decision.add(option);
+  }
+  const showDecisionPrice = () => {
+    const model = config.decisionModels.find(({ id }) => id === (decision.value || config.decisionModel));
+    const example = model ? ` ~${usd(model.input / 100, 5)} at 10K input tokens.` : '';
+    const hint = config.decisionEnabled ? 'Use Detect from photo to rerun on the same car.' : 'Configure an Azure deployment or an OpenCode Go key to enable recognition.';
+    node('lab-decision-info').textContent = `${model?.note ?? ''}${example} ${hint}`.trim();
+  };
+  decision.addEventListener('change', showDecisionPrice);
+  showDecisionPrice();
+
+  lab.addEventListener('image-run', ({ detail: { output, headers } }) => {
+    const final = output === 'sheet';
+    const line = node(final ? 'lab-final-run' : 'lab-preview-run');
+    const cost = headers.get('X-Pitlane-Cost-Usd');
+    const basis = headers.get('X-Pitlane-Cost-Basis') === 'output-only' ? ' output only' : '';
+    const label = cost === null ? 'no usage returned' : `~${usd(cost)}${basis}`;
+    line.textContent = `Last ${final ? 'final' : 'preview'}: ${decodeURIComponent(headers.get('X-Pitlane-Model'))} · ${headers.get('X-Pitlane-Seconds')} s · ${label}`;
+    line.hidden = false;
+  });
+  lab.addEventListener('decision-run', ({ detail: result }) => {
+    const line = node('lab-decision-run');
+    const stats = result.decisionLab;
+    const kind = result.checkPhotos ? 'Photo check' : 'Recognition';
+    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${result.vehicle} · ${Math.round(result.confidence * 100)}% confidence`);
+    const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)} s` : '';
+    const cost = stats?.calls ? (stats.cost === null ? ' · no usage returned' : ` · ~${usd(stats.cost, 6)} list cost`) : '';
+    line.textContent = `${kind}: ${stats?.model ?? decision.value} · ${outcome}${timing}${cost}`;
+    line.hidden = false;
+  });
+  byId('render-state').before(lab);
+  byId('build').dispatchEvent(new Event('model-lab-ready'));
+}
+
 // ---- Copy log ---------------------------------------------------------------------------
 
 const viewButton = (view) => document.querySelector(`#result-tools [data-view="${view}"]`);
@@ -248,6 +349,7 @@ function copyLog(event) {
 
 function addButtons() {
   addDevPanel();
+  void addModelLab().catch((error) => console.warn('Model lab could not load:', error));
   const download = byId('download');
   if (download && !byId('copy-log')) {
     const button = document.createElement('button');

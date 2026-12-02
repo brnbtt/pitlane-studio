@@ -895,8 +895,8 @@ async function photoDimensions(file) {
   }
 }
 
-async function imageForEdit(file) {
-  if (acceptsWebp || file.type !== 'image/webp') return file;
+async function imageForEdit(file, supportsWebp = acceptsWebp) {
+  if (supportsWebp || file.type !== 'image/webp') return file;
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas');
@@ -962,9 +962,10 @@ function selectedAngles() {
 
 // The optional make and model tools only make sense with a photo loaded, and the detect button
 // only when the studio has a decision model configured.
+const recognitionAvailable = () => vehicleRecognition || byId('model-lab')?.dataset.decisionEnabled === 'true';
 function updateVehicleTools() {
   byId('vehicle-name-field').hidden = !photo;
-  byId('vehicle-detect').hidden = !photo || !vehicleRecognition;
+  byId('vehicle-detect').hidden = !photo || !recognitionAvailable();
   if (!photo) byId('vehicle-suggestions').hidden = true;
 }
 
@@ -1163,7 +1164,7 @@ function removePhoto(index) {
   if (mainIndex >= photos.length || index < mainIndex) mainIndex = Math.max(0, mainIndex - 1);
   photosOverride = false;
   photosChanged({ mainChanged });
-  if (photos.length > 1 && vehicleRecognition) void detectVehicle({ checkPhotos: true });
+  if (photos.length > 1 && recognitionAvailable()) void detectVehicle({ checkPhotos: true });
   else {
     photosMismatch = false;
     byId('photo-error').textContent = '';
@@ -1226,7 +1227,7 @@ async function loadPhotos(event) {
   }
   // A new car is recognized as soon as its photo lands, when the studio has not typed a name.
   // Adding a photo keeps the identity but checks that the set still shows one car.
-  if (!loaded || !vehicleRecognition || !photo) return;
+  if (!loaded || !recognitionAvailable() || !photo) return;
   if (!replaced) {
     if (photos.length > 1) void detectVehicle({ checkPhotos: true });
   } else if (!vehicleName.value.trim()) {
@@ -1303,12 +1304,14 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   const help = byId('vehicle-help');
   const suggestions = byId('vehicle-suggestions');
   const rendersBefore = renderStarts;
+  const lab = byId('model-lab');
+  const model = byId('lab-decision-model')?.value;
   detectingVehicle = true;
   button.textContent = checkPhotos ? 'Checking photos…' : 'Reading the car…';
   suggestions.hidden = true;
   if (!checkPhotos) {
     help.classList.remove('error');
-    help.textContent = 'Reading the car with Jev…';
+    help.textContent = model ? `Reading the car with ${model}…` : 'Reading the car…';
   }
   updateControls();
   try {
@@ -1316,8 +1319,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     request.set('photo', target);
     for (const reference of references) request.append('photo', reference);
     if (checkPhotos) request.set('check', 'photos');
-    const response = await fetch('/api/identify-vehicle', { method: 'POST', body: request });
+    if (model) request.set('decision-model', model);
+    const response = await fetch(lab ? '/api/dev/identify-vehicle' : '/api/identify-vehicle', { method: 'POST', body: request });
     const result = await response.json();
+    lab?.dispatchEvent(new CustomEvent('decision-run', { detail: { ...result, checkPhotos } }));
     if (!response.ok) throw new Error(result?.error || 'The car could not be recognized.');
     // A quiet photo check only updates the warning; it never touches the identity fields.
     if (checkPhotos) {
@@ -1325,7 +1330,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       if (photosMismatch) {
         suggestions.hidden = true;
         help.classList.add('error');
-        help.textContent = 'Different car models in the photo set. The make and model describe the preview photo; fix the set, or keep the photos if Jev is wrong.';
+        help.textContent = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
       } else if (help.classList.contains('error')) {
         help.classList.remove('error');
         help.textContent = '';
@@ -1353,7 +1358,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     showModelOptions(result);
     photosMismatch = Number(result.sameModel) < SAME_MODEL_MIN && !photosOverride;
     const rival = Array.isArray(result.alternatives) && result.alternatives.length ? Number(result.alternatives[0].probability) || 0 : 0;
-    const mismatchNote = 'Different car models in the photo set. The make and model describe the preview photo; fix the set, or keep the photos if Jev is wrong.';
+    const mismatchNote = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
     if (confidence < 0.6 || confidence - rival < 0.15) {
       // Close call: offer the candidates instead of filling a guess.
       vehicleDetected = false;
@@ -1363,7 +1368,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
         help.textContent = mismatchNote;
       } else {
         help.classList.remove('error');
-        help.textContent = 'Jev is not sure about the model. Pick the closest one:';
+        help.textContent = 'The model match is uncertain. Pick the closest one:';
         showVehicleSuggestions(result);
         askForModel(result);
       }
@@ -1551,6 +1556,7 @@ byId('model-dialog-type').addEventListener('click', () => {
 byId('model-dialog-skip').addEventListener('click', () => modelDialog.close());
 
 byId('detect-vehicle').addEventListener('click', () => void detectVehicle());
+build.addEventListener('model-lab-ready', updateVehicleTools);
 // The check is a suggestion like the rest of the detection: the studio can overrule it for this set.
 byId('keep-photos').addEventListener('click', () => {
   photosOverride = true;
@@ -1674,7 +1680,11 @@ build.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (renderButton.disabled) return;
   const output = event.submitter?.value || 'preview';
+  const lab = byId('model-lab');
+  const model = byId('lab-image-model')?.selectedOptions[0];
+  const supportsWebp = model?.value ? model.dataset.family === 'gpt' : acceptsWebp;
   const request = new FormData(build);
+  if (model?.value) request.set('image-model', model.value);
   // A part locked by the client's product is disabled, and FormData skips disabled inputs: send
   // every category's checked value explicitly.
   for (const category of categories) request.set(category.id, build.elements[category.id].value);
@@ -1696,9 +1706,9 @@ build.addEventListener('submit', async (event) => {
     if (layout) request.set('layout', layout);
     for (const { kind, angle } of plan?.panels ?? []) request.append('panel', `${kind}:${angle.id}`);
     if (plan?.studio) request.set('plan', 'studio');
-    request.set('photo', await imageForEdit(photo));
+    request.set('photo', await imageForEdit(photo, supportsWebp));
     for (const reference of references) {
-      request.append(angles.includes(reference) ? 'angle' : 'reference', await imageForEdit(reference));
+      request.append(angles.includes(reference) ? 'angle' : 'reference', await imageForEdit(reference, supportsWebp));
     }
     const imageCount = (layout ? 1 : 0) + 1 + references.length;
     // The client's product photo goes last; it needs room within the service's image limit.
@@ -1706,7 +1716,7 @@ build.addEventListener('submit', async (event) => {
       if (imageCount >= MAX_EDIT_IMAGES) {
         throw new Error(`The image service takes ${MAX_EDIT_IMAGES} images per edit: with your product, a final uses at most ${MAX_EDIT_IMAGES - 2} photos. Remove a photo or render a preview.`);
       }
-      request.set('product', await imageForEdit(product.file));
+      request.set('product', await imageForEdit(product.file, supportsWebp));
       request.set('product-part', product.part);
     } else if (imageCount < MAX_EDIT_IMAGES) {
       // The wheel drawing rides along only while the request stays within the image limit.
@@ -1715,7 +1725,7 @@ build.addEventListener('submit', async (event) => {
     }
     // A source sheet still being drawn must not take the screen from this render.
     renderStarts += 1;
-    const response = await fetch('/api/render', { method: 'POST', body: request });
+    const response = await fetch(lab ? '/api/dev/render' : '/api/render', { method: 'POST', body: request });
     if (!response.ok) {
       const detail = await response.json();
       throw new Error(detail.error || 'The concept could not be rendered.');
@@ -1743,6 +1753,7 @@ build.addEventListener('submit', async (event) => {
     release(previousSource);
     // Show what was just rendered; Compare stays one click away for a preview.
     showView(output);
+    lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers } }));
     // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
     message = output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '';
   } catch (error) {

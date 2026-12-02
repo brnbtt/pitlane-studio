@@ -14,15 +14,20 @@ function optionKey(criteria, label) {
 globalThis.fetch = async (url, { body, headers } = {}) => {
   const { hostname, pathname } = new URL(url);
 
-  if (hostname === 'decision.fixture') {
+  const lunaDecision = hostname === 'decision-azure-fixture.openai.azure.com' && pathname === '/openai/v1/decisions';
+  const msDecision = hostname === 'decision-azure-fixture.services.ai.azure.com' && pathname === '/providers/microsoft/v1/systemone';
+  if (hostname === 'decision.fixture' || lunaDecision || msDecision) {
     const request = JSON.parse(body);
-    process.send({ decision: request, decisionHeaders: headers });
+    process.send({ decision: request, decisionHeaders: headers, hostname });
+    const questions = lunaDecision
+      ? Object.fromEntries(request.questions.map(({ name, choices }) => [name, { criteria: Object.fromEntries((choices ?? []).map(({ value, description }) => [value, description])) }]))
+      : request.questions;
     let answers;
-    if (request.questions.same_model && !request.questions.make) {
+    if (questions.same_model && !questions.make) {
       answers = { same_model: { type: 'noul', noul: 0.2 } };
-    } else if (request.questions.model) {
-      const chosen = optionKey(request.questions.model.criteria, 'RX-7');
-      const runnerUp = optionKey(request.questions.model.criteria, 'MX-5');
+    } else if (questions.model) {
+      const chosen = optionKey(questions.model.criteria, 'RX-7');
+      const runnerUp = optionKey(questions.model.criteria, 'MX-5');
       answers = {
         model: {
           type: 'choice',
@@ -34,12 +39,19 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     } else {
       answers = {
         clear_car: { type: 'noul', noul: 0.9 },
-        make: { type: 'choice', choice: optionKey(request.questions.make.criteria, 'Mazda'), confidence: 1, probabilities: {} },
+        make: { type: 'choice', choice: optionKey(questions.make.criteria, 'Mazda'), confidence: 1, probabilities: {} },
         body: { type: 'choice', choice: 'coupe', confidence: 0.82, probabilities: {} }
       };
-      if (request.questions.same_model) answers.same_model = { type: 'noul', noul: 0.2 };
+      if (questions.same_model) answers.same_model = { type: 'noul', noul: 0.2 };
     }
-    return Response.json({ model: 'jev-1.14', answers });
+    if (lunaDecision) {
+      const native = Object.entries(answers).map(([name, { type, noul, probabilities, ...rest }]) => type === 'noul'
+        ? { name, type: 'predicate', probability: noul }
+        : { name, type, ...rest, probabilities: Object.entries(probabilities).map(([value, probability]) => ({ value, probability })) });
+      return Response.json({ model: request.model, answers: native, usage: { input_tokens: 4000 } });
+    }
+    if (msDecision) return Response.json({ model: request.model, answers, usage: { input_tokens: 4000 } });
+    return Response.json({ model: request.model, answers, opencode: { list_cost: questions.model ? 0.0004 : 0.0006 } });
   }
 
   if (hostname === 'catalog.fixture') {
@@ -52,13 +64,21 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     return new Response('not found', { status: 404 });
   }
 
-  if (hostname !== 'fixture.services.ai.azure.com') throw new Error(`Unexpected endpoint: ${url}`);
-  const images = await Promise.all(body.getAll('image').map(async file => {
-    const image = sharp(Buffer.from(await file.arrayBuffer()));
+  if (!['fixture.services.ai.azure.com', 'gpt-fixture.openai.azure.com'].includes(hostname)) throw new Error(`Unexpected endpoint: ${url}`);
+  const flux = pathname.startsWith('/providers/blackforestlabs/');
+  const edit = flux ? JSON.parse(body) : Object.fromEntries(body);
+  const inputs = flux
+    ? Object.entries(edit).filter(([field]) => field.startsWith('input_image')).map(([, image]) => Buffer.from(image, 'base64'))
+    : await Promise.all([...body.getAll('image'), ...body.getAll('image[]')].map(async (file) => Buffer.from(await file.arrayBuffer())));
+  const images = await Promise.all(inputs.map(async bytes => {
+    const image = sharp(bytes);
     const { width, height } = await image.metadata();
     const center = await image.extract({ left: Math.floor(width / 2), top: Math.floor(height / 2), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     return { color: center.toString('hex'), width, height };
   }));
-  process.send({ images, prompt: body.get('prompt') });
-  return Response.json({ data: [{ b64_json: portrait.toString('base64') }] });
+  process.send({ images, prompt: edit.prompt, model: edit.model, hostname, pathname });
+  const usage = hostname === 'gpt-fixture.openai.azure.com'
+    ? { input_tokens_details: { text_tokens: 100, image_tokens: 1000 }, output_tokens: 200 }
+    : undefined;
+  return Response.json({ data: [{ b64_json: portrait.toString('base64') }], usage });
 };

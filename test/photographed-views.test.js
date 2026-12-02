@@ -34,8 +34,16 @@ before(async () => {
       PORT: '0',
       AZURE_MAI_RESOURCE: 'fixture',
       AZURE_MAI_API_KEY: 'test',
+      AZURE_OPENAI_RESOURCE: 'gpt-fixture',
+      AZURE_OPENAI_API_KEY: 'test-gpt',
+      PITLANE_MODEL_LAB: '1',
+      PITLANE_LAB_MODELS: 'FLUX.2-pro,gpt-image-2.5-flare,FLUX-1.1-pro',
       PITLANE_CATALOG: catalogCopy,
       OPENCODE_API_KEY: 'test-key',
+      AZURE_DECISION_RESOURCE: 'decision-azure-fixture',
+      AZURE_DECISION_API_KEY: 'test-decision',
+      AZURE_DECISION_MS_DEPLOYMENT: 'custom-ms-decision',
+      AZURE_DECISION_LUNA_DEPLOYMENT: 'custom-luna',
       VEHICLE_DECISION_URL: 'https://decision.fixture/systemone',
       VEHICLE_CATALOG_URL: 'https://catalog.fixture/carros',
       VEHICLE_CATALOG_FILE: 'off'
@@ -453,6 +461,7 @@ test('Jev reads the car from the preview photo and answers make, model and body 
   try {
     const form = new FormData();
     form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
+    form.set('decision-model', 'gemini-decision-1'); // Ignored on the regular studio endpoint.
     const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
     assert.equal(response.status, 200);
     const result = await response.json();
@@ -461,6 +470,8 @@ test('Jev reads the car from the preview photo and answers make, model and body 
     assert.equal(result.confidence, 0.86);
     assert.deepEqual(result.alternatives, [{ label: 'MX-5', probability: 0.14 }]);
     assert.equal(result.catalog, 'FIPE');
+    assert.equal(result.engine, 'jev-1.14');
+    assert.equal(result.decisionLab, undefined);
     assert.ok(result.options.includes('RX-7'), 'the detected make families are offered for a correction');
     await until(() => messages.length === 2);
     const [first, second] = messages;
@@ -476,6 +487,105 @@ test('Jev reads the car from the preview photo and answers make, model and body 
   } finally {
     server.off('message', collect);
   }
+});
+
+test('decision lab uses the selected model for both FIPE passes and totals reported list cost', async () => {
+  const submissions = [];
+  const collect = ({ decision }) => { if (decision) submissions.push(decision); };
+  server.on('message', collect);
+  try {
+    const form = new FormData();
+    form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
+    form.set('decision-model', 'gemini-decision-1');
+    const endpoint = new URL('/api/dev/identify-vehicle', url);
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.vehicle, 'Mazda RX-7');
+    assert.equal(result.engine, 'gemini-decision-1');
+    assert.equal(result.decisionLab.calls, 2);
+    assert.equal(result.decisionLab.cost, 0.001);
+    await until(() => submissions.length === 2);
+    for (const submission of submissions) {
+      assert.equal(submission.model, 'gemini-decision-1');
+      assert.equal(submission.assets, undefined);
+      assert.match(submission.state[2].image_url.url, /^data:image\/jpeg;base64,/);
+    }
+    form.set('decision-model', 'unlisted');
+    assert.equal((await fetch(endpoint, { method: 'POST', body: form })).status, 400);
+    assert.equal(submissions.length, 2);
+  } finally {
+    server.off('message', collect);
+  }
+});
+
+test('Azure decision models send photos using their native formats and preserve ranked FIPE answers', async () => {
+  const submissions = [];
+  const collect = (message) => { if (message.decision) submissions.push(message); };
+  server.on('message', collect);
+  try {
+    const form = new FormData();
+    form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
+    for (const [model, cost] of [['Microsoft-Decision-1.1', 0.000336], ['gpt-6-luna', 0.0008]]) {
+      form.set('decision-model', model);
+      const response = await fetch(new URL('/api/dev/identify-vehicle', url), { method: 'POST', body: form });
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.engine, model);
+      assert.equal(result.vehicle, 'Mazda RX-7');
+      assert.deepEqual(result.alternatives, [{ label: 'MX-5', probability: 0.14 }]);
+      assert.equal(result.decisionLab.calls, 2);
+      assert.ok(Math.abs(result.decisionLab.cost - cost) < 1e-10);
+    }
+    await until(() => submissions.length === 4);
+    const [microsoft, , luna] = submissions;
+    assert.equal(microsoft.decision.model, 'custom-ms-decision');
+    assert.equal(microsoft.decision.state.photos[0], 'image:photo-1.jpg');
+    assert.equal(microsoft.decision.assets['photo-1.jpg'].format, 'jpg');
+    assert.equal(microsoft.decisionHeaders['api-key'], 'test-decision');
+    assert.equal(luna.decision.model, 'custom-luna');
+    assert.match(luna.decision.input[0].content[2].image_url, /^data:image\/jpeg;base64,/);
+    assert.equal(luna.decision.questions.find(({ name }) => name === 'clear_car').type, 'predicate');
+    assert.ok(luna.decision.questions.find(({ name }) => name === 'make').choices.some(({ description }) => description === 'Mazda'));
+  } finally {
+    server.off('message', collect);
+  }
+});
+
+test('image lab routes to the selected Foundry endpoint and quotes edit cost', async () => {
+  const { models } = await (await fetch(new URL('/api/dev/models', url))).json();
+  assert.equal(models.find(({ id }) => id === 'FLUX-1.1-pro').available, false, 'generation-only models cannot receive photos');
+  assert.equal(models.find(({ id }) => id === 'gpt-image-2.5-sunburst').available, false, 'unconfigured deployments are unavailable');
+  const form = buildForm('sheet');
+  form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
+  form.append('reference', new Blob([await png('blue')], { type: 'image/png' }), 'side.png');
+  const endpoint = new URL('/api/dev/render', url);
+  for (const [model, host, path, cost] of [
+    ['FLUX.2-pro', 'fixture.services.ai.azure.com', '/providers/blackforestlabs/v1/flux-2-pro', '0.06000'],
+    ['gpt-image-2.5-flare', 'gpt-fixture.openai.azure.com', '/openai/v1/images/edits', '0.01450']
+  ]) {
+    form.set('image-model', model);
+    const sent = once(server, 'message');
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    const [edit] = await sent;
+    assert.equal(edit.model, model);
+    assert.equal(edit.hostname, host);
+    assert.equal(edit.pathname, path);
+    assert.deepEqual(edit.images.map(({ color }) => color), ['ff0000', '0000ff']);
+    assert.equal(response.headers.get('x-pitlane-model'), model);
+    assert.equal(response.headers.get('x-pitlane-cost-usd'), cost);
+    const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    assert.deepEqual([width, height], [1920, 1080]);
+  }
+  form.set('image-model', 'FLUX-1.1-pro');
+  assert.equal((await fetch(endpoint, { method: 'POST', body: form })).status, 400);
+  const sent = once(server, 'message');
+  const standard = await fetch(url, { method: 'POST', body: form });
+  assert.equal(standard.status, 200);
+  const [edit] = await sent;
+  assert.equal(edit.model, 'MAI-Image-2.7');
+  assert.equal(standard.headers.get('x-pitlane-model'), null);
 });
 
 test('vehicle recognition needs a car photo and stays inside the studio', async () => {
