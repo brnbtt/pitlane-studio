@@ -586,7 +586,9 @@ test('image lab routes to the selected Foundry endpoint and quotes edit cost', a
   assert.equal(standard.status, 200);
   const [edit] = await sent;
   assert.equal(edit.model, 'MAI-Image-2.7');
-  assert.equal(standard.headers.get('x-pitlane-model'), null);
+  assert.equal(standard.headers.get('x-pitlane-model'), 'MAI-Image-2.7', 'history records the model that actually ran');
+  assert.equal(standard.headers.get('x-pitlane-cost-basis'), 'output-only');
+  assert.match(standard.headers.get('x-pitlane-cost-usd'), /^\d+\.\d{5}$/);
 });
 
 test('vehicle recognition needs a car photo and stays inside the studio', async () => {

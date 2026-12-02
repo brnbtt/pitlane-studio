@@ -7,7 +7,7 @@ import { FINAL_FRAME, MAX_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PH
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
 import { identifyVehicle } from './vehicle.js';
-import { estimateLabCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService } from './image-model-lab.js';
+import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService } from './image-model-lab.js';
 
 // The browser always loads the current catalog, so the server validates every choice (parts,
 // body styles, view angles) against the same file, reloaded whenever catalog.js changes.
@@ -417,21 +417,13 @@ async function renderCar(req, res, lab = false) {
   const image = result?.data?.[0]?.b64_json;
   if (!image) throw new RequestError(502, 'The image service returned no concept. Try again.');
   let png = Buffer.from(image, 'base64');
-  if (lab) {
-    let nativeSize;
-    try {
-      nativeSize = await sharp(png).metadata();
-    } catch {
-      throw new RequestError(502, 'The image service returned an unreadable image.');
-    }
-    const cost = service.azure ? estimateLabCost(model, result.usage, nativeSize, referenceSizes) : null;
-    if (cost) {
-      res.setHeader('X-Pitlane-Cost-Usd', cost.usd.toFixed(5));
-      if (cost.outputOnly) res.setHeader('X-Pitlane-Cost-Basis', 'output-only');
-    }
-    res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
-    res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
+  let nativeSize;
+  try {
+    nativeSize = await sharp(png).metadata();
+  } catch {
+    throw new RequestError(502, 'The image service returned an unreadable image.');
   }
+  const cost = estimateImageCost(model, result.usage, nativeSize, referenceSizes);
   if (output === 'sheet') {
     try {
       png = await frameFinalPng(png);
@@ -439,6 +431,12 @@ async function renderCar(req, res, lab = false) {
       throw new RequestError(502, 'The image service returned an unreadable final image.');
     }
   }
+  if (cost) {
+    res.setHeader('X-Pitlane-Cost-Usd', cost.usd.toFixed(5));
+    if (cost.outputOnly) res.setHeader('X-Pitlane-Cost-Basis', 'output-only');
+  }
+  res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
+  res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
   res.writeHead(200, { 'Content-Type': 'image/png' });
   res.end(png);
 }

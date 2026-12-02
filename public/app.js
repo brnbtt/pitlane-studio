@@ -1,6 +1,7 @@
 import { bodyKitIcons } from './body-kit-art.js';
 import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
 import { buildViewPlan, finalModes, layoutCells, studioViewPlan } from './views.js';
+import { saveRender } from './render-history.js';
 import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -415,9 +416,9 @@ async function useProductFile(file) {
   const help = productBox.querySelector('#product-help');
   help.classList.remove('error');
   try {
-    const size = await photoDimensions(file);
+    const saved = await readPhoto(file);
     if (product) URL.revokeObjectURL(product.url);
-    product = { file, url: URL.createObjectURL(file), part: productPart.value, size };
+    product = { file: saved.file, url: URL.createObjectURL(saved.file), part: productPart.value, size: saved.size };
     lockProductPart();
     updateProduct();
     showProductPanel(true);
@@ -427,7 +428,7 @@ async function useProductFile(file) {
     help.textContent = productHelp();
   } catch (error) {
     help.classList.add('error');
-    help.textContent = error.name === 'InvalidStateError' ? 'This image could not be opened.' : error.message;
+    help.textContent = error.message;
   }
   options.dispatchEvent(new Event('change'));
 }
@@ -884,36 +885,52 @@ function clearRenders(views = resultUrls.keys()) {
   }
 }
 
-async function photoDimensions(file) {
+const unreadablePhoto = (file) => new Error(`Could not open “${file.name}”. Try saving it again as JPG or PNG.`);
+
+async function decodePhoto(file) {
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    return image;
+  } catch {
+    throw unreadablePhoto(file);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function readPhoto(file) {
   if (!PHOTO_TYPES.includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.');
   if (file.size > MAX_PHOTO_BYTES) throw new Error('This photo exceeds 8 MB. Choose a smaller image.');
-  const bitmap = await createImageBitmap(file);
+  // Keep the accepted bytes for renders and recognition, even if the original file moves or changes.
+  let bytes;
   try {
-    return `${bitmap.width} × ${bitmap.height} px`;
-  } finally {
-    bitmap.close();
+    bytes = await file.arrayBuffer();
+  } catch {
+    throw unreadablePhoto(file);
   }
+  const saved = new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+  const image = await decodePhoto(saved);
+  return { file: saved, image, size: `${image.naturalWidth} × ${image.naturalHeight} px` };
 }
 
 async function imageForEdit(file, supportsWebp = acceptsWebp) {
   if (supportsWebp || file.type !== 'image/webp') return file;
-  const bitmap = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement('canvas');
-    // Keep converted photos within the upload limit, including large phone images.
-    const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.95));
-    if (!jpeg || jpeg.size > MAX_PHOTO_BYTES) throw new Error('Could not convert this WebP. Try a JPEG or PNG instead.');
-    return new File([jpeg], 'car.jpg', { type: 'image/jpeg' });
-  } finally {
-    bitmap.close();
-  }
+  const image = await decodePhoto(file);
+  const canvas = document.createElement('canvas');
+  // Keep converted photos within the upload limit, including large phone images.
+  const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.95));
+  if (!jpeg || jpeg.size > MAX_PHOTO_BYTES) throw new Error(`Could not convert “${file.name}”. Try a JPEG or PNG instead.`);
+  return new File([jpeg], `${file.name.replace(/\.webp$/i, '')}.jpg`, { type: 'image/jpeg' });
 }
 
 // The client's photos, in upload order. One of them is the preview photo (`photo`); the others
@@ -921,7 +938,7 @@ async function imageForEdit(file, supportsWebp = acceptsWebp) {
 let photos = [];
 let mainIndex = 0;
 const photoUrls = new Map();
-const photoSizes = new Map();
+const photoDetails = new Map();
 
 function selectPhotos() {
   photo = photos[mainIndex];
@@ -944,7 +961,7 @@ function selectPhotos() {
     // Short enough to fit next to the size in the narrowest rail, so the cut stays in the middle.
     name.textContent = shortName(photo.name, 18);
     const size = document.createElement('span');
-    size.textContent = ` · ${photoSizes.get(photo)}`;
+    size.textContent = ` · ${photoDetails.get(photo).size}`;
     detail.replaceChildren(name, size);
   } else {
     detail.textContent = photos.length > 1 ? 'Pick the main view' : 'Up to 4 photos of the same car · JPG, PNG or WebP, 8 MB.';
@@ -977,7 +994,7 @@ function updateReferenceList() {
   const tiles = photos.map((file, index) => {
     const tile = document.createElement('div');
     tile.className = `photo-tile${index === mainIndex ? ' main' : ''}`;
-    tile.title = `${file.name} · ${photoSizes.get(file)}`;
+    tile.title = `${file.name} · ${photoDetails.get(file).size}`;
     const pick = document.createElement('label');
     pick.className = 'tile-pick';
     const radio = document.createElement('input');
@@ -1110,7 +1127,18 @@ function renderPanelPlan() {
   summary.className = `plan-summary ${notice?.[0] ?? ''}`;
 }
 
-// Give the editor real pixels at every requested camera angle rather than a list of views to invent.
+// Draw a source tile while the uploaded photo is decoded. The original still accompanies the sheet.
+function prepareSourceTile(image) {
+  const { naturalWidth, naturalHeight } = image;
+  const scale = Math.min(1, FINAL_FRAME.width / 2 / naturalWidth, FINAL_FRAME.height / 2 / naturalHeight);
+  const tile = document.createElement('canvas');
+  tile.width = Math.max(1, Math.round(naturalWidth * scale));
+  tile.height = Math.max(1, Math.round(naturalHeight * scale));
+  tile.getContext('2d').drawImage(image, 0, 0, tile.width, tile.height);
+  return tile;
+}
+
+// Reuse the tiles for previews and finals rather than decoding full photos for every sheet.
 async function createSourceLayout(files) {
   const { width, height, background } = FINAL_FRAME;
   const gap = 4;
@@ -1125,15 +1153,11 @@ async function createSourceLayout(files) {
     const { x, y, w: cellWidth, h: cellHeight } = cells[index];
     // An empty panel stays plain studio gray for the model to fill.
     if (!file) continue;
-    const bitmap = await createImageBitmap(file);
-    try {
-      const scale = Math.min(cellWidth / bitmap.width, cellHeight / bitmap.height);
-      const w = bitmap.width * scale;
-      const h = bitmap.height * scale;
-      ctx.drawImage(bitmap, x + (cellWidth - w) / 2, y + (cellHeight - h) / 2, w, h);
-    } finally {
-      bitmap.close();
-    }
+    const { tile, width, height } = photoDetails.get(file);
+    const scale = Math.min(cellWidth / width, cellHeight / height);
+    const w = width * scale;
+    const h = height * scale;
+    ctx.drawImage(tile, x + (cellWidth - w) / 2, y + (cellHeight - h) / 2, w, h);
   }
   const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
   if (!jpeg || jpeg.size > MAX_PHOTO_BYTES) throw new Error('Could not prepare this photo layout. Try smaller photos.');
@@ -1158,7 +1182,7 @@ function removePhoto(index) {
   const url = photoUrls.get(file);
   photoUrls.delete(file);
   release(url);
-  photoSizes.delete(file);
+  photoDetails.delete(file);
   angleChoice.delete(file);
   const mainChanged = index === mainIndex;
   if (mainIndex >= photos.length || index < mainIndex) mainIndex = Math.max(0, mainIndex - 1);
@@ -1178,8 +1202,6 @@ async function loadPhotos(event) {
   if (!files.length) return;
   input.value = '';
   const replaced = input !== byId('more-photos');
-  if (replaced) photosMismatch = false;
-  photosOverride = false;
   byId('photo-error').textContent = '';
   loadingPhoto = true;
   updateControls();
@@ -1191,15 +1213,21 @@ async function loadPhotos(event) {
     if ((adding ? photos.length : 0) + files.length > limit) {
       throw new Error(adding ? `Up to ${limit} photos per car: add at most ${limit - photos.length} more.` : `Choose at most ${limit} photos of the same car.`);
     }
-    const sizes = [];
-    for (const file of files) sizes.push(await photoDimensions(file));
+    const prepared = [];
+    for (const upload of files) {
+      const { file, image, size } = await readPhoto(upload);
+      prepared.push({ file, size, tile: prepareSourceTile(image), width: image.naturalWidth, height: image.naturalHeight });
+    }
+    const newPhotos = prepared.map(({ file }) => file);
     const replacedUrls = adding ? [] : [...photoUrls.values()];
-    if (adding) photos = [...photos, ...files];
+    photosOverride = false;
+    if (adding) photos = [...photos, ...newPhotos];
     else {
+      photosMismatch = false;
       photoUrls.clear();
-      photoSizes.clear();
+      photoDetails.clear();
       angleChoice.clear();
-      photos = files;
+      photos = newPhotos;
       mainIndex = 0;
       // A name and body filled by detection belong to the replaced photo, not to the new one.
       byId('vehicle-help').textContent = '';
@@ -1211,16 +1239,16 @@ async function loadPhotos(event) {
       bodyTouched = false;
       updateProfileArt();
     }
-    files.forEach((file, index) => {
+    prepared.forEach(({ file, ...details }) => {
       photoUrls.set(file, URL.createObjectURL(file));
-      photoSizes.set(file, sizes[index]);
+      photoDetails.set(file, details);
     });
     // A new set is a new car: its renders go, then the old photos are released.
     photosChanged({ reset: replaced, showSheet: true });
     replacedUrls.forEach(release);
     loaded = true;
   } catch (error) {
-    byId('photo-error').textContent = error.name === 'InvalidStateError' ? 'This photo could not be opened.' : error.message;
+    byId('photo-error').textContent = error.message;
   } finally {
     loadingPhoto = false;
     updateControls();
@@ -1250,6 +1278,8 @@ let renderStarts = 0;
 async function previewLayout({ show = false } = {}) {
   const request = ++layoutRequest;
   const rendersBefore = renderStarts;
+  const layoutError = byId('layout-error');
+  layoutError.textContent = '';
   // A final keeps its own source sheet for Compare; the Source views sheet on screen stays until
   // the new one is ready, so the card keeps its size while the sheet is redrawn.
   renderPanelPlan();
@@ -1269,7 +1299,7 @@ async function previewLayout({ show = false } = {}) {
     if (show && rendersBefore === renderStarts && !rendering && !hasRender) showView('sources');
     else showView(currentView);
   } catch (error) {
-    if (request === layoutRequest) byId('photo-error').textContent = error.message;
+    if (request === layoutRequest) layoutError.textContent = error.message;
   }
 }
 for (const input of document.querySelectorAll('input[name=plan]')) input.addEventListener('change', () => previewLayout({ show: true }));
@@ -1731,6 +1761,12 @@ build.addEventListener('submit', async (event) => {
       throw new Error(detail.error || 'The concept could not be rendered.');
     }
     const blob = await response.blob();
+    let historyIssue = '';
+    try {
+      await saveRender(blob, response.headers, { output, vehicle: String(request.get('vehicle')).trim() });
+    } catch {
+      historyIssue = 'Could not save this render in history. Download it to keep a copy.';
+    }
     const previous = resultUrls.get(output);
     // The preview this one replaces stays available as Previous preview.
     const previousSource = renderSources.get(output);
@@ -1755,7 +1791,7 @@ build.addEventListener('submit', async (event) => {
     showView(output);
     lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers } }));
     // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
-    message = output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '';
+    message = historyIssue || (output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '');
   } catch (error) {
     message = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
   } finally {

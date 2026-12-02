@@ -100,6 +100,7 @@
           <p class="muted" id="views-help"></p>
           <p class="plan-summary" id="panel-plan" role="status" hidden></p>
         </fieldset>
+        <p id="layout-error" class="error photo-error" role="alert"></p>
         <p id="photo-error" class="error photo-error" role="alert"></p>
       </section>
 
@@ -148,6 +149,7 @@
         </div>
         <div class="stage-actions">
           <button type="button" class="ghost-button" data-view="compare" aria-pressed="false" disabled><svg class="icon"><use href="#i-compare"/></svg>Compare</button>
+          <button type="button" class="ghost-button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history"><svg class="icon"><use href="#i-history"/></svg>History</button>
           <a id="download" class="ghost-button" download="pitlane-concept.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
         </div>
       </div>
@@ -214,6 +216,23 @@
     <div class="dialog-actions">
       <button type="button" class="button secondary" id="model-dialog-skip">Not now</button>
       <button type="button" class="button secondary" id="model-dialog-type">Type it myself</button>
+    </div>
+  </dialog>
+  <dialog class="dialog render-history-dialog" id="render-history" aria-labelledby="render-history-title">
+    <div class="dialog-head">
+      <svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>
+      <h2 id="render-history-title">Render history</h2>
+    </div>
+    <p id="render-history-status" role="status">Saved in this browser.</p>
+    <div id="render-history-entry" hidden>
+      <label class="visually-hidden" for="render-history-picker">Saved render</label>
+      <select id="render-history-picker"></select>
+      <p id="render-history-details" aria-live="polite"></p>
+      <img id="render-history-image" alt="Saved studio render">
+    </div>
+    <div class="dialog-actions">
+      <a class="ghost-button" id="render-history-download" hidden><svg class="icon"><use href="#i-download"/></svg>Download PNG</a>
+      <form method="dialog"><button type="submit" class="button secondary">Close</button></form>
     </div>
   </dialog>
 </body>

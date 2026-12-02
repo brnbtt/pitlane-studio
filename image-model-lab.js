@@ -2,6 +2,7 @@
 // Providers report usage inconsistently, so the picker also shows a labeled baseline.
 const tokenPrice = (text, image, output, squareOutput) => ({ text, image, output, squareOutput });
 const gpt2Price = tokenPrice(5, 8, 30, 0.006);
+const gpt26Price = tokenPrice(5, 8, 30, 0.025);
 const models = [
   { id: 'MAI-Image-2.7-Flash', family: 'mai', price: tokenPrice(1.75, 2.5, 10, 0.0102), note: 'Fast iterations and paint variations.' },
   { id: 'MAI-Image-2.7', family: 'mai', price: tokenPrice(5, 8, 34, 0.0348), note: 'Detailed edits and finals.' },
@@ -12,6 +13,8 @@ const models = [
   { id: 'gpt-image-2', family: 'gpt', price: gpt2Price, note: 'GPT baseline for detailed edits and multi-view finals.' },
   { id: 'gpt-image-2.5-flare', family: 'gpt', price: gpt2Price, note: 'Compare turnaround on the same build.' },
   { id: 'gpt-image-2.5-sunburst', family: 'gpt', price: gpt2Price, note: 'Compare fine details against Flare.' },
+  { id: 'gpt-image-2.6-flare', family: 'gpt', price: gpt26Price, note: 'Compare faster drafts with 2.5 Flare.' },
+  { id: 'gpt-image-2.6-sunburst', family: 'gpt', price: gpt26Price, note: 'Compare detail and consistency on finals.' },
   { id: 'FLUX.2-pro', family: 'flux', route: 'flux-2-pro', price: { first: 0.03, extra: 0.015, ref: 0.015 }, note: 'Photorealism with multiple reference photos.' },
   { id: 'FLUX.2-flex', family: 'flux', route: 'flux-2-flex', price: { first: 0.05, extra: 0.05, ref: 0.05 }, note: 'Try complex edits and fine details.' },
   { id: 'FLUX.1-Kontext-pro', family: 'flux', route: 'flux-kontext-pro', maxImages: 1, price: { flat: 0.04 }, note: 'Single-photo edits only; no extra or product photos.' },
@@ -60,7 +63,7 @@ function megapixels({ width, height }) {
   return Math.min(4, Math.ceil(width * height / (1024 * 1024)));
 }
 
-export function estimateLabCost(model, usage, outputSize, referenceSizes) {
+export function estimateImageCost(model, usage, outputSize, referenceSizes) {
   const entry = models.find(({ id }) => id === model);
   if (!entry) return null;
   const { price } = entry;
