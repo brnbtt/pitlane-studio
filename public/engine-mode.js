@@ -100,10 +100,15 @@ export function createEngineMode(onChange) {
 
   function showFoundry() {
     const access = foundry?.access;
-    const allowed = Boolean(foundry) && !foundryError && (!access || access.state === 'approved');
+    const connected = Boolean(foundry) && !foundryError;
+    const approvalForRecognitionOnly = foundry?.approvalRequiredForImages === false;
+    const allowed = connected && (approvalForRecognitionOnly || !access || access.state === 'approved');
     const ready = allowed && foundry.renderingEnabled === true;
     const canRequest = ['unrequested', 'denied', 'revoked'].includes(access?.state);
-    const panelMessage = foundryError || accessMessages[access?.state] || '';
+    const accessMessage = approvalForRecognitionOnly && access?.state === 'unrequested'
+      ? 'Request Foundry approval to enable vehicle recognition. Your image service is configured separately.'
+      : accessMessages[access?.state];
+    const panelMessage = foundryError || accessMessage || '';
     const message = panelMessage || foundry?.setupMessage || (foundry ? 'Foundry rendering is unavailable.' : 'Checking Foundry…');
     foundryPanel.hidden = !panelMessage;
     text('foundry-access-message', panelMessage);
@@ -116,7 +121,8 @@ export function createEngineMode(onChange) {
     text('foundry-send', requesting ? 'Sending…' : access?.requestId ? 'Send new request' : 'Request access');
     if (access?.state === 'pending' && !foundryBusy && !requesting && !foundryError) poll = setTimeout(syncFoundry, 4000);
     return {
-      ready, recognition: allowed && foundry.vehicleRecognition === true, acceptsWebp: foundry?.acceptsWebp !== false,
+      ready, recognition: connected && foundry.vehicleRecognition === true, acceptsWebp: foundry?.acceptsWebp !== false,
+      labRecognition: connected && foundry.labDecisionEnabled === true,
       labAllowed: allowed, label: ready ? 'Foundry ready' : access?.state === 'pending' ? 'Approval pending' : !foundry && !foundryError ? 'Checking Foundry…' : 'Foundry unavailable', message
     };
   }

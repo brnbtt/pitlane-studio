@@ -984,7 +984,7 @@ function selectedAngles() {
 
 // The optional make and model tools only make sense with a photo loaded, and the detect button
 // only when the studio has a decision model configured.
-const recognitionAvailable = () => engine.recognition || foundryLab()?.dataset.decisionEnabled === 'true';
+const recognitionAvailable = () => engine.recognition || Boolean(foundryLab() && engine.labRecognition);
 function updateVehicleTools() {
   byId('vehicle-name-field').hidden = !photo;
   const canDetect = recognitionAvailable();
@@ -1934,8 +1934,10 @@ showTheme();
 const engineMode = createEngineMode((status) => {
   engine = status;
   const labAllowed = String(Boolean(status.labAllowed));
-  if (build.dataset.modelLabAllowed !== labAllowed) {
+  const labRecognition = String(Boolean(status.labRecognition));
+  if (build.dataset.modelLabAllowed !== labAllowed || build.dataset.modelLabRecognition !== labRecognition) {
     build.dataset.modelLabAllowed = labAllowed;
+    build.dataset.modelLabRecognition = labRecognition;
     build.dispatchEvent(new Event('engine-mode-change'));
   }
   updateControls();

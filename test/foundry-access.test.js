@@ -16,6 +16,7 @@ test('a clone without .env uses its device approval for Foundry and never sends 
   const file = join(folder, 'device.json');
   const sample = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#8c7c40' } }).png().toBuffer();
   const edits = [];
+  const decisions = [];
   const { promise: editing, resolve: editStarted } = Promise.withResolvers();
   const { promise: finishEdit, resolve: completeEdit } = Promise.withResolvers();
   const token = 'fixture-token-private-to-the-workstation';
@@ -32,6 +33,12 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     if (req.headers.authorization !== `Bearer ${token}`) return send({}, 401);
     if (req.url === '/api/access/status') return send({ state, requestId: 'fixture-device' });
     if (state !== 'approved') return send({}, 403);
+    if (req.url === '/api/decision') {
+      const { model } = await new Response(await readAll(req)).json();
+      decisions.push(model);
+      if (model === 'gpt-6-luna') return send({ answers: [{ name: 'same_model', type: 'predicate', probability: 0.92 }] });
+      return send({ answers: { same_model: { type: 'noul', noul: 0.92 } } });
+    }
     const form = await new Response(await readAll(req), { headers: { 'Content-Type': req.headers['content-type'] } }).formData();
     edits.push(form.get('model'));
     editStarted();
@@ -40,12 +47,14 @@ test('a clone without .env uses its device approval for Foundry and never sends 
   });
   await new Promise((resolve) => relay.listen(0, '127.0.0.1', resolve));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(AZURE_|OPENAI_|OPENCODE_|PITLANE_|IMAGE_QUALITY$)/i.test(key)));
+  const studioEnv = { ...env, PORT: '0', PITLANE_ACCESS_FILE: file, PITLANE_FOUNDRY_RELAY: `http://127.0.0.1:${relay.address().port}` };
   const studio = spawn(process.execPath, ['server.js'], {
     cwd: new URL('../', import.meta.url),
-    env: { ...env, PORT: '0', PITLANE_ACCESS_FILE: file, PITLANE_FOUNDRY_RELAY: `http://127.0.0.1:${relay.address().port}` },
+    env: studioEnv,
     stdio: ['ignore', 'pipe', 'inherit']
   });
   const lines = createInterface({ input: studio.stdout });
+  let mixed;
   try {
     const [ready] = await once(lines, 'line');
     const base = ready.replace('Pitlane Studio: ', '');
@@ -70,10 +79,41 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     assert.equal(JSON.parse(await readFile(file, 'utf8')).token, token);
     assert.equal((await edit()).status, 403);
     assert.equal(edits.length, 0);
+
+    // Older tester configs supply an image key only. They should still use the same approval for recognition.
+    mixed = spawn(process.execPath, ['server.js'], {
+      cwd: new URL('../', import.meta.url),
+      env: { ...studioEnv, AZURE_MAI_RESOURCE: 'fixture-image-only', AZURE_MAI_API_KEY: 'test', PITLANE_MODEL_LAB: '1' },
+      stdio: ['ignore', 'pipe', 'inherit']
+    });
+    const mixedLines = createInterface({ input: mixed.stdout });
+    const [mixedReady] = await once(mixedLines, 'line');
+    mixedLines.close();
+    const mixedUrl = mixedReady.replace('Pitlane Studio: ', '');
+    const mixedStatus = async () => (await fetch(`${mixedUrl}/api/status`)).json();
+    assert.equal((await mixedStatus()).renderingEnabled, true);
+    assert.equal((await mixedStatus()).vehicleRecognition, false);
+
     state = 'approved';
     const status = await getStatus();
     assert.equal(status.renderingEnabled, true);
     assert.equal(status.vehicleRecognition, true);
+    assert.equal((await mixedStatus()).vehicleRecognition, true);
+    assert.equal((await mixedStatus()).labDecisionEnabled, true);
+    const { decisionModels } = await (await fetch(`${mixedUrl}/api/dev/models`)).json();
+    assert.deepEqual(decisionModels.filter(({ available }) => available).map(({ id }) => id), ['Microsoft-Decision-1.1', 'gpt-6-luna']);
+    const recognition = new FormData();
+    recognition.append('photo', new File([sample], 'photo.png', { type: 'image/png' }));
+    recognition.append('photo', new File([sample], 'reference.png', { type: 'image/png' }));
+    recognition.set('check', 'photos');
+    const identify = () => fetch(`${mixedUrl}/api/dev/identify-vehicle`, { method: 'POST', body: recognition });
+    for (const model of ['Microsoft-Decision-1.1', 'gpt-6-luna']) {
+      recognition.set('decision-model', model);
+      const result = await identify();
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).sameModel, 0.92);
+    }
+    assert.deepEqual(decisions, ['Microsoft-Decision-1.1', 'gpt-6-luna']);
     const pending = edit();
     await editing;
     assert.deepEqual(await (await progress()).json(), { message: 'Waiting for the image service…' });
@@ -87,13 +127,19 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     assert.equal((await getStatus()).renderingEnabled, false);
     assert.equal((await edit()).status, 403);
     assert.equal(edits.length, 1);
+    assert.equal((await mixedStatus()).renderingEnabled, true);
+    assert.equal((await mixedStatus()).labDecisionEnabled, false);
+    assert.equal((await identify()).status, 403);
+    assert.equal(decisions.length, 2);
   } finally {
     completeEdit();
     lines.close();
-    if (studio.exitCode === null) {
-      const exited = once(studio, 'exit');
-      studio.kill();
-      await exited;
+    for (const child of [studio, mixed]) {
+      if (child?.exitCode === null) {
+        const exited = once(child, 'exit');
+        child.kill();
+        await exited;
+      }
     }
     await new Promise((resolve) => relay.close(resolve));
     await rm(folder, { recursive: true, force: true });

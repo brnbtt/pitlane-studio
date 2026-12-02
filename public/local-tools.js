@@ -124,12 +124,15 @@ function addDevPanel() {
 
 const usd = (value, decimals = 4) => `$${Number(value).toFixed(decimals)}`;
 const labAllowed = () => byId('build').dataset.modelLabAllowed === 'true';
+const labRecognition = () => byId('build').dataset.modelLabRecognition === 'true';
 const labChanged = () => byId('build').dispatchEvent(new Event('model-lab-change'));
 let loadingLab = false;
 
 function showModelLab(lab) {
   lab.hidden = !labAllowed();
-  for (const select of lab.querySelectorAll('select')) select.disabled = lab.hidden;
+  lab.querySelector('#lab-image-model').disabled = lab.hidden;
+  lab.querySelector('#lab-decision-model').disabled = lab.hidden || !labRecognition();
+  lab.dispatchEvent(new Event('recognition-state-change'));
   labChanged();
 }
 
@@ -160,7 +163,6 @@ async function addModelLab() {
   const config = await response.json();
   const lab = document.createElement('details');
   lab.id = 'model-lab';
-  lab.dataset.decisionEnabled = config.decisionEnabled;
   lab.open = true;
   lab.style.cssText = 'border:1px dashed var(--line-strong);border-radius:8px;padding:.65rem;display:grid;min-width:0';
   lab.innerHTML = `
@@ -209,18 +211,21 @@ async function addModelLab() {
   const decision = node('lab-decision-model');
   decision.add(new Option(`Lab default (${config.decisionModel})`, ''));
   for (const model of config.decisionModels) {
-    const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input`, model.id);
+    const availability = model.available ? '' : model.provider === 'OpenCode Go' ? ' · requires a Go key' : ' · not configured';
+    const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input${availability}`, model.id);
     option.disabled = !model.available;
     decision.add(option);
   }
   const showDecisionPrice = () => {
     const model = config.decisionModels.find(({ id }) => id === (decision.value || config.decisionModel));
     const example = model ? ` ~${usd(model.input / 100, 5)} at 10K input tokens.` : '';
-    const hint = config.decisionEnabled ? 'Use Detect from photo to rerun on the same car.' : 'Configure an Azure deployment or an OpenCode Go key to enable recognition.';
+    const hint = labRecognition() ? 'Use Detect from photo to rerun on the same car.'
+      : config.decisionUsesApproval ? 'This workstation needs Foundry approval for shared recognition.'
+        : 'Configure an Azure deployment or an OpenCode Go key to enable recognition.';
     node('lab-decision-info').textContent = `${model?.note ?? ''}${example} ${hint}`.trim();
   };
   decision.addEventListener('change', showDecisionPrice);
-  showDecisionPrice();
+  lab.addEventListener('recognition-state-change', showDecisionPrice);
 
   lab.addEventListener('image-run', ({ detail: { output, headers } }) => {
     const final = output === 'sheet';

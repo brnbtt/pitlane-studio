@@ -49,8 +49,10 @@ const editsUrl = useAzure ? `https://${azureApi}/v1/images/edits` : 'https://api
 const defaultImageService = { azure: useAzure, prefix, key: useAzure ? azureApiKey : apiKey, family: useMai ? 'mai' : 'gpt', url: editsUrl };
 const sharedFoundry = !useAzure && !apiKey;
 const devModelsEnabled = modelLabEnabled || sharedFoundry;
-const sharedRecognition = sharedFoundry && !vehicleRecognitionConfigured;
-const sharedLabRecognition = sharedFoundry && !labDecisionConfigured;
+// Approval also covers recognition on workstations that have their own image-only credentials.
+const sharedRecognition = !vehicleRecognitionConfigured;
+const sharedLabRecognition = !labDecisionConfigured;
+const usesSharedAccess = sharedFoundry || sharedRecognition || (devModelsEnabled && sharedLabRecognition);
 const sharedPreview = 'MAI-Image-2.7-Flash';
 const sharedFinal = 'MAI-Image-2.7';
 const sharedDecision = 'Microsoft-Decision-1.1';
@@ -316,7 +318,7 @@ function progressReporter(id) {
 }
 
 async function requestAccess(req, res) {
-  if (!sharedFoundry) throw new RequestError(409, 'This workstation already has its own image service configuration.');
+  if (!usesSharedAccess) throw new RequestError(409, 'This workstation already has its own image and decision services configured.');
   if (!req.headers['content-type']?.startsWith('application/json')) throw new RequestError(415, 'Send a name to request approval.');
   let size = 0;
   const chunks = [];
@@ -646,7 +648,8 @@ const server = createServer(async (req, res) => {
         models: modelLabCatalog(sharedFoundry), imageQuality, previewModel: sharedFoundry ? sharedPreview : previewModel,
         finalModel: sharedFoundry ? sharedFinal : finalModel, decisionModels,
         decisionModel: sharedLabRecognition ? sharedDecision : labDecisionModel,
-        decisionEnabled: sharedLabRecognition ? (await foundryAccessStatus()).state === 'approved' : labDecisionConfigured
+        decisionEnabled: sharedLabRecognition ? (await foundryAccessStatus()).state === 'approved' : labDecisionConfigured,
+        decisionUsesApproval: sharedLabRecognition
       });
       return;
     }
@@ -656,18 +659,21 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && pathname === '/api/status') {
-      const access = sharedFoundry ? await foundryAccessStatus() : undefined;
-      const setupMessage = access ? (access.state === 'approved' ? null : 'Request approval to use Foundry, or select Local.') : configurationIssue();
+      const access = usesSharedAccess ? await foundryAccessStatus() : undefined;
+      const approved = access?.state === 'approved';
+      const setupMessage = sharedFoundry ? (approved ? null : 'Request approval to use Foundry, or select Local.') : configurationIssue();
       sendJson(res, 200, {
         renderingEnabled: !setupMessage,
-        vehicleRecognition: sharedRecognition ? access.state === 'approved' : vehicleRecognitionConfigured,
+        vehicleRecognition: sharedRecognition ? approved : vehicleRecognitionConfigured,
         vehicleModel: sharedRecognition ? sharedDecision : vehicleRecognitionModel,
-        provider: access ? 'Azure AI Foundry' : provider,
-        model: access ? sharedFinal : finalModel,
-        previewModel: access ? sharedPreview : previewModel,
-        acceptsWebp: !useMai && !access,
+        labDecisionEnabled: devModelsEnabled && (sharedLabRecognition ? approved : labDecisionConfigured),
+        provider: sharedFoundry ? 'Azure AI Foundry' : provider,
+        model: sharedFoundry ? sharedFinal : finalModel,
+        previewModel: sharedFoundry ? sharedPreview : previewModel,
+        acceptsWebp: !useMai && !sharedFoundry,
         setupMessage,
-        access
+        access,
+        approvalRequiredForImages: sharedFoundry
       });
       return;
     }
