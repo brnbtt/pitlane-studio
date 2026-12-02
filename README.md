@@ -15,20 +15,27 @@ npm ci
 npm start
 ```
 
-Open **http://127.0.0.1:3000**. Without a configured image service you can load a JPEG, PNG or WebP (up to 8 MB) and explore the parts. Every category starts on **Original**; only selected changes are requested in the edit.
+Open **http://127.0.0.1:3000**. You can load JPEG, PNG or WebP car photos (up to 8 MB each) and test the build menu right away. Choose an engine without creating a `.env`:
+
+- **Local**: on Windows x64, selecting it starts a one-time download of about 13 GB. The setup panel shows download and catalog progress. Allow about 20 GB of free disk space during setup and use a current Vulkan-capable GPU driver. **Quick preview** uses FLUX.2 Klein 4B, **Generate final** uses FLUX.2 Klein Base 4B, and **Detect from photo** uses D3 Vision 2B. Setup includes a FIPE snapshot. After setup, image generation and recognition work offline; there is no per-render API fee. Models are cached for future runs.
+- **Foundry**: enter your name and request access from the studio. Give the displayed request ID to the owner so they can approve this workstation. After approval, Flash previews, MAI finals, and vehicle recognition use the shared Foundry deployments. The cloud service receives the photos needed for the request. An Azure account or API key is unnecessary for testers.
+
+Every category starts on **Original**; only selected changes are requested in the edit.
+
+**Manage Foundry access (owner):** sign in with `az login`, then use `npm run access -- list` and `npm run access -- approve <requestId>`, `deny <requestId>`, or `revoke <requestId>`. Match the request ID with the tester before approval. Approval applies to the shared Foundry relay; Local setup does not require approval. See [relay operations](foundry-relay/README.md).
 
 **http://127.0.0.1:3000/dev.html** opens the same design bay with dev tools for testing prompts: a **DEV** panel (bottom left) that applies a fixed test build or a build saved in this browser, and **Copy log** next to Download, which copies one image with the original, the preview and the final and the build written underneath.
 
 ### Compare models locally
 
-With `PITLANE_MODEL_LAB=1`, **Model lab** appears on `/dev.html`. Set `PITLANE_LAB_MODELS` to a comma-separated list of deployed model IDs (deployments must use the model ID as their name). The lab looks for MAI and FLUX on `AZURE_MAI_RESOURCE` and GPT Image on `AZURE_OPENAI_RESOURCE`. Either give it each resource's own key or use `az login`. Choosing an image model applies it to both render buttons; **Studio defaults** uses the usual preview and final models. The normal design bay at `/` keeps using its configured defaults.
+The **Model lab** on `/dev.html` shows the shared Foundry models. When using your own credentials, set `PITLANE_MODEL_LAB=1` and list the deployed model IDs in `PITLANE_LAB_MODELS`. Deployment names must match the model IDs. The lab looks for MAI and FLUX on `AZURE_MAI_RESOURCE` and GPT Image on `AZURE_OPENAI_RESOURCE`. Choosing an image model applies it to both render buttons; **Studio defaults** uses the usual preview and final models. Local mode uses its downloaded model set.
 
 - **Image model:** Picker prices are USD examples at [Azure Global Standard list rates](https://azure.microsoft.com/en-us/pricing/details/ai-foundry-models/). The last render shows model, API time, and an estimated cost based on returned usage or FLUX image sizes. When MAI omits usage, the estimate is output-only. Reference images, quality, and native size affect cost; the final export is still 1920 × 1080. Text-to-image-only models cannot edit a client photo.
 - **Vehicle decision model:** Choose an Azure or [OpenCode Go](https://opencode.ai/v2/docs/console/go/#decision-models) model, then click **Detect from photo** to compare on the same input. The selection applies to automatic recognition and photo-set checks too. The lab shows the result, API time, and total estimated list cost when token usage is available. If the normal studio has no configured decision service, the lab defaults to the first configured model, preferring Azure.
 
 For Azure, set `AZURE_DECISION_RESOURCE` to the Foundry resource subdomain and set `AZURE_DECISION_MS_DEPLOYMENT` and/or `AZURE_DECISION_LUNA_DEPLOYMENT` to your deployments of [Microsoft-Decision-1.1](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision) and [GPT-6 Luna](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/decisions). Use `az login` or set `AZURE_DECISION_API_KEY`; the studio reuses `AZURE_MAI_API_KEY` if both use the same resource. Set `OPENCODE_API_KEY` to add Jev 1.14, Gemini Decision 1, and GPT-6 Luna Decision through Go. To use Azure on the regular studio page too, set `VEHICLE_DECISION_MODEL` to `Microsoft-Decision-1.1` or `gpt-6-luna`.
 
-## Enable AI renders
+## Bring your own provider credentials (optional)
 
 Copy `.env.example` to `.env` next to `server.js`, then choose a provider.
 
@@ -63,17 +70,18 @@ Restart `npm start`, load one to four photos of the same car (8 MB each) and sel
   - three photos: **Four views**, your three angles plus the missing one drawn, or **Your photos**;
   - four photos: **Your photos** in a 2×2 sheet, or **Studio views**, a new 2×2 studio shoot (Front 3/4, Side, Rear 3/4, Front) drawn entirely by the model with your photos as references (`plan=studio`, **Final studio views** in IMAGE_PROMPT.md).
 
-  In Four views, set each photo's camera angle on its tile (guessed at first from file names such as `traseira.jpg`). The preview always uses the main photo. **Source views** shows the sheet before you render.
+  In Four views, set each photo's camera angle on its tile (guessed at first from file names such as `traseira.jpg`). The preview always uses the main photo. **Source views** shows the full photos in panel order with angle labels and marks which angles will be generated. **Compare** still uses the original photo or the source sheet for that render.
 - **Car model popup:** when Jev does not get the car on the first try (a close call between models, or the make without a model), a popup recommends choosing the model and lists the candidates with their odds; **Type it myself** opens the field and **Not now** keeps the candidates under it.
 
 Then render:
 
 - **Quick preview** edits the main photo at its original angle, with studio lighting and background (on MAI, with `MAI-Image-2.7-Flash`). The other photos go along as detail references.
 - **Generate final** delivers a **1920 × 1080 (16:9) PNG** (on MAI, with `MAI-Image-2.7`). Photos are centered with neutral padding where needed, never cropped, flipped or stretched. The final is always made from the original photos, never from the preview, so it can differ from the preview in details.
+- The progress indicator shows the current phase and elapsed time. Local shows sampling steps when the runtime reports them. Foundry shows that the image service is working until it returns the image.
 - **Original**, **AI preview** and **Final** switch the image on screen. **Compare** slides between the original photo and the last render opened; **Download** saves the render on screen. **Previous preview** shows the preview a newer one replaced, **Fit** switches between the whole image and a filled frame, and **Present** shows the image full screen.
 - **History** reopens and downloads saved previews and finals, with their vehicle label, time, model, and estimated USD cost when available. History is stored in this browser on this studio address and survives refreshes and photo replacements. It starts with renders made after this update.
 
-Each button makes **one billable image edit**. Extra photos and the source sheet add image-input tokens. Photos stay in the browser until rendering; the local server forwards the inputs and build sheet to the configured provider. Credentials stay server-side. Renders stay on screen after a part change (labeled **earlier build**) and after switching, adding or removing photos (labeled **other photos**); Compare keeps the image each render was made from. **Replace all** starts a new car and clears the renders.
+Each button makes **one image edit**. Foundry bills for use; extra photos and the source sheet add input usage. Local mode runs the models on the workstation. Renders stay on screen after a part change (labeled **earlier build**) and after switching, adding or removing photos (labeled **other photos**); Compare keeps the image each render was made from. **Replace all** starts a new car and clears current results; they remain in History.
 
 Check identifying details (tailgate, lamps, badges, wheels) before showing a concept to a client:
 

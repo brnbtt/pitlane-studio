@@ -2,6 +2,7 @@ import { bodyKitIcons } from './body-kit-art.js';
 import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
 import { buildViewPlan, finalModes, layoutCells, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
+import { createEngineMode } from './engine-mode.js';
 import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -16,8 +17,10 @@ const photoInput = byId('photo');
 const angleOptions = byId('angle-options');
 const renderButton = byId('render');
 const sheetButton = byId('render-sheet');
+const engineButtons = document.querySelectorAll('[data-engine]');
 const build = byId('build');
 const vehicle = byId('vehicle');
+const sourceViews = byId('source-views');
 const bodyStyle = byId('body-style');
 const vehicleName = byId('vehicle-name');
 let photo;
@@ -40,8 +43,7 @@ const sampleVehicle = {
   src: '/studio-coupe.webp',
   alt: 'Factory-stock red Mazda RX-7 FD, shown from the front three-quarter angle'
 };
-let renderingEnabled = false;
-let vehicleRecognition = false;
+let engine;
 let detectingVehicle = false;
 let vehicleDetected = false;
 let bodyTouched = false;
@@ -49,9 +51,6 @@ let photosMismatch = false;
 let photosOverride = false;
 // A conservative gate: a false block is worse than a missed warning, so only a strong answer flips it.
 const SAME_MODEL_MIN = 0.35;
-let acceptsWebp = true;
-let engineMessage = 'Checking render engine…';
-let engineKnown = false;
 let rendering = null;
 let loadingPhoto = false;
 
@@ -680,20 +679,15 @@ function updateRenderState(changes) {
   state.className = `render-state ${mode}`;
 }
 
-function updateEngineStatus() {
-  const status = byId('engine-status');
-  status.classList.toggle('offline', engineKnown && !renderingEnabled);
-  status.querySelector('span').textContent = !engineKnown ? 'Checking engine…' : renderingEnabled ? 'Render engine ready' : 'Renders off';
-  status.title = engineKnown && !renderingEnabled ? engineMessage : '';
-}
+const foundryLab = () => engine.labAllowed ? byId('model-lab') : null;
 
 function updateControls(message) {
   const changes = fittedParts().length;
   byId('mod-count').textContent = `${changes} ${changes === 1 ? 'mod' : 'mods'}`;
   updateMenu();
   updateVehicleSummary();
+  updateVehicleTools();
   updateRenderState(changes);
-  updateEngineStatus();
   updateHistoryButtons();
   const busy = Boolean(rendering) || loadingPhoto;
   byId('rail').classList.toggle('busy', busy);
@@ -707,18 +701,23 @@ function updateControls(message) {
   byId('final-views').disabled = busy;
   for (const control of angleOptions.querySelectorAll('input, select, button')) control.disabled = busy;
   byId('body-style').disabled = byId('vehicle-name').disabled = Boolean(rendering);
-  byId('detect-vehicle').disabled = busy || detectingVehicle || !photo;
+  for (const button of engineButtons) button.disabled = Boolean(rendering) || detectingVehicle;
+  byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
-  renderButton.disabled = busy || !renderingEnabled || !photo || !changes || photosMismatch;
+  renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch;
   const plan = viewPlan();
   sheetButton.disabled = renderButton.disabled || Boolean(plan?.error);
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
+  const imageOverride = foundryLab()?.querySelector('#lab-image-model').value;
+  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'Same angle · on-device' : imageOverride ? 'Same photo angle' : 'Same angle · fast model';
+  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device · 1920 × 1080' : imageOverride ? '1920 × 1080 PNG' : 'High quality · 1920 × 1080';
   // The state line above the buttons already says "load a photo" or "pick a part", and the final's
   // layout is described under Final layout, so this line only speaks when something needs action:
   // renders off, a mixed photo set, a rear part no photo shows, or a render's outcome.
   if (!message) {
-    if (!renderingEnabled) message = engineMessage;
+    if (rendering) message = '';
+    else if (!engine.ready) message = engine.message;
     else if (!photo || !changes) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
     else {
@@ -762,10 +761,14 @@ function showView(view) {
   const target = view === 'compare' ? compareSource() : null;
   const comparing = Boolean(target);
   const result = resultUrls.get(target ?? view);
+  const showingSources = view === 'sources' && Boolean(result);
+  // Keep the exact sheet available to Compare and Copy log while displaying the original photos.
   vehicle.src = result || sourceUrl;
+  vehicle.hidden = byId('fit').hidden = showingSources;
+  sourceViews.hidden = !showingSources;
   byId('before').hidden = !comparing;
   byId('compare').hidden = !comparing;
-  byId('view-stamp').hidden = comparing;
+  byId('view-stamp').hidden = comparing || showingSources;
   if (comparing) byId('before').src = renderSources.get(target) ?? sourceUrl;
   else byId('before').removeAttribute('src');
   if (comparing) byId('compare').querySelector('.after-tag').textContent = renderLabel(target, target === 'sheet' ? 'Final' : 'AI preview');
@@ -875,6 +878,8 @@ function clearRenders(views = resultUrls.keys()) {
   if (sourceUrl) showView(viewExists(currentView) ? currentView : resultUrls.has('preview') ? 'preview' : 'original');
   else {
     currentView = 'original';
+    vehicle.hidden = byId('fit').hidden = byId('view-stamp').hidden = false;
+    sourceViews.hidden = true;
     byId('download').setAttribute('aria-disabled', 'true');
     byId('previous-preview').hidden = true;
     for (const button of viewButtons) {
@@ -916,7 +921,7 @@ async function readPhoto(file) {
   return { file: saved, image, size: `${image.naturalWidth} × ${image.naturalHeight} px` };
 }
 
-async function imageForEdit(file, supportsWebp = acceptsWebp) {
+async function imageForEdit(file, supportsWebp) {
   if (supportsWebp || file.type !== 'image/webp') return file;
   const image = await decodePhoto(file);
   const canvas = document.createElement('canvas');
@@ -979,17 +984,18 @@ function selectedAngles() {
 
 // The optional make and model tools only make sense with a photo loaded, and the detect button
 // only when the studio has a decision model configured.
-const recognitionAvailable = () => vehicleRecognition || byId('model-lab')?.dataset.decisionEnabled === 'true';
+const recognitionAvailable = () => engine.recognition || foundryLab()?.dataset.decisionEnabled === 'true';
 function updateVehicleTools() {
   byId('vehicle-name-field').hidden = !photo;
-  byId('vehicle-detect').hidden = !photo || !recognitionAvailable();
+  const canDetect = recognitionAvailable();
+  byId('detect-vehicle').hidden = !canDetect;
+  byId('vehicle-detect').hidden = !photo || (!canDetect && !photosMismatch);
   if (!photo) byId('vehicle-suggestions').hidden = true;
 }
 
 // One tile per photo: picking a tile makes it the main (preview) photo; each tile also carries
 // its camera angle (Four views) and a remove button. An add tile closes the grid.
 function updateReferenceList() {
-  updateVehicleTools();
   byId('final-views').hidden = photos.length < 1;
   const tiles = photos.map((file, index) => {
     const tile = document.createElement('div');
@@ -1085,13 +1091,45 @@ function viewPlan() {
 // What the source sheet contains: null cells stay empty for the model to fill. A single photo
 // needs no sheet; it keeps its own proportions. Studio views have no sheet: the photos go as
 // references and every panel is drawn.
-function layoutSpec() {
+function sourcePanels(plan = viewPlan()) {
   if (!photos.length) return null;
-  const plan = viewPlan();
   if (plan?.error || plan?.studio) return null;
-  if (plan) return { files: plan.panels.map(({ file }) => file) };
+  if (plan) return plan.panels;
   if (photos.length < 2) return null;
-  return { files: [photo, ...references] };
+  return [photo, ...references].map((file) => ({ file }));
+}
+
+function showSourcePanels(panels) {
+  sourceViews.dataset.rows = Math.ceil(panels.length / 2);
+  sourceViews.classList.toggle('three-photos', panels.length === 3);
+  sourceViews.replaceChildren(...panels.map(({ angle, file }, index) => {
+    const card = document.createElement('figure');
+    card.className = 'source-panel';
+    const caption = document.createElement('figcaption');
+    caption.textContent = angle?.label ?? `Photo ${index + 1}`;
+    card.append(caption);
+    if (file) {
+      card.title = file.name;
+      const image = new Image();
+      image.alt = `Uploaded photo: ${file.name}`;
+      image.src = photoUrls.get(file);
+      card.append(image);
+      if (file === photo) {
+        const main = document.createElement('span');
+        main.className = 'source-main';
+        main.textContent = 'Main';
+        caption.append(' ', main);
+      }
+    } else {
+      card.classList.add('source-panel-empty');
+      // Static copy: the camera angle comes from the caption, not image pixels sent to the model.
+      const placeholder = document.createElement('div');
+      placeholder.className = 'source-placeholder';
+      placeholder.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span>To be generated</span>';
+      card.append(placeholder);
+    }
+    return card;
+  }));
 }
 
 // The help under the layout says what the final will be; the notice under it warns about drawn
@@ -1139,7 +1177,7 @@ function prepareSourceTile(image) {
 }
 
 // Reuse the tiles for previews and finals rather than decoding full photos for every sheet.
-async function createSourceLayout(files) {
+async function createSourceLayout(panels) {
   const { width, height, background } = FINAL_FRAME;
   const gap = 4;
   const canvas = document.createElement('canvas');
@@ -1148,8 +1186,8 @@ async function createSourceLayout(files) {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const cells = layoutCells(files.length, width, height, gap);
-  for (const [index, file] of files.entries()) {
+  const cells = layoutCells(panels.length, width, height, gap);
+  for (const [index, { file }] of panels.entries()) {
     const { x, y, w: cellWidth, h: cellHeight } = cells[index];
     // An empty panel stays plain studio gray for the model to fill.
     if (!file) continue;
@@ -1284,13 +1322,14 @@ async function previewLayout({ show = false } = {}) {
   // the new one is ready, so the card keeps its size while the sheet is redrawn.
   renderPanelPlan();
   updateControls();
-  const spec = layoutSpec();
-  if (!spec) {
+  const panels = sourcePanels();
+  showSourcePanels(panels ?? []);
+  if (!panels) {
     clearRenders(['sources']);
     return;
   }
   try {
-    const layout = await createSourceLayout(spec.files);
+    const layout = await createSourceLayout(panels);
     if (request !== layoutRequest) return;
     const previous = resultUrls.get('sources');
     resultUrls.set('sources', URL.createObjectURL(layout));
@@ -1323,19 +1362,21 @@ for (const control of [bodyStyle, vehicleName]) {
   });
 }
 
-// Vehicle recognition: Jev reads the preview photo and answers the make, model family and body
+// Vehicle recognition: the decision model reads the preview photo and answers the make, model family and body
 // style. A confident answer lands in the editable fields; an ambiguous one becomes buttons, so the
 // studio never gets a wrong car filled in for them.
 async function detectVehicle({ checkPhotos = false } = {}) {
-  if (!photo || detectingVehicle) return;
+  if (!photo || detectingVehicle || !recognitionAvailable()) return;
   const target = photo;
   const bodyTouchedBefore = bodyTouched;
   const button = byId('detect-vehicle');
   const help = byId('vehicle-help');
   const suggestions = byId('vehicle-suggestions');
   const rendersBefore = renderStarts;
-  const lab = byId('model-lab');
-  const model = byId('lab-decision-model')?.value;
+  const lab = foundryLab();
+  const model = lab?.querySelector('#lab-decision-model').value;
+  const local = engine.mode === 'local';
+  const endpoint = local ? '/api/local/identify-vehicle' : lab ? '/api/dev/identify-vehicle' : '/api/identify-vehicle';
   detectingVehicle = true;
   button.textContent = checkPhotos ? 'Checking photos…' : 'Reading the car…';
   suggestions.hidden = true;
@@ -1350,10 +1391,12 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     for (const reference of references) request.append('photo', reference);
     if (checkPhotos) request.set('check', 'photos');
     if (model) request.set('decision-model', model);
-    const response = await fetch(lab ? '/api/dev/identify-vehicle' : '/api/identify-vehicle', { method: 'POST', body: request });
-    const result = await response.json();
-    lab?.dispatchEvent(new CustomEvent('decision-run', { detail: { ...result, checkPhotos } }));
-    if (!response.ok) throw new Error(result?.error || 'The car could not be recognized.');
+    const response = await fetch(endpoint, { method: 'POST', body: request });
+    const result = await response.json().catch(() => null);
+    if (result) lab?.dispatchEvent(new CustomEvent('decision-run', { detail: { ...result, checkPhotos } }));
+    if (local && response.status === 503) void engineMode.refreshLocal();
+    else if (!local && [401, 403].includes(response.status)) void engineMode.refreshFoundry();
+    if (!response.ok || !result) throw new Error(result?.error || 'The car could not be recognized.');
     // A quiet photo check only updates the warning; it never touches the identity fields.
     if (checkPhotos) {
       photosMismatch = Number(result?.sameModel) < SAME_MODEL_MIN && !photosOverride;
@@ -1380,7 +1423,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     if (typeof result?.vehicle !== 'string' || !result.vehicle) throw new Error('The car could not be recognized.');
     const confidence = Number.isFinite(result.confidence) ? result.confidence : 0;
     // The body style is its own answer, so a replaced photo updates the type even when the model
-    // family is ambiguous. A body the studio picked while Jev was reading is left alone.
+    // family is ambiguous. A body the studio picked during recognition is left alone.
     if (result.body && !bodyTouchedBefore && !bodyTouched) {
       bodyStyle.value = result.body;
       updateProfileArt();
@@ -1586,7 +1629,7 @@ byId('model-dialog-type').addEventListener('click', () => {
 byId('model-dialog-skip').addEventListener('click', () => modelDialog.close());
 
 byId('detect-vehicle').addEventListener('click', () => void detectVehicle());
-build.addEventListener('model-lab-ready', updateVehicleTools);
+build.addEventListener('model-lab-change', () => updateControls());
 // The check is a suggestion like the rest of the detection: the studio can overrule it for this set.
 byId('keep-photos').addEventListener('click', () => {
   photosOverride = true;
@@ -1706,13 +1749,77 @@ async function wheelDesignDrawing() {
   }
 }
 
+function trackRenderProgress(id, local) {
+  const panel = byId('render-progress');
+  const status = byId('render-progress-message');
+  const position = byId('render-progress-step');
+  const elapsed = byId('render-elapsed');
+  const bar = byId('render-progress-bar');
+  const started = performance.now();
+  const controller = new AbortController();
+
+  function show(message, step, steps) {
+    if (status.textContent !== message) status.textContent = message;
+    const determinate = local && Number.isFinite(step) && Number.isFinite(steps) && steps > 0 && step >= 0 && step <= steps;
+    position.hidden = !determinate;
+    if (determinate) {
+      position.textContent = `Step ${step} of ${steps}`;
+      bar.max = steps;
+      bar.value = step;
+      bar.setAttribute('aria-valuetext', position.textContent);
+    } else {
+      bar.removeAttribute('value');
+      bar.removeAttribute('max');
+      bar.removeAttribute('aria-valuetext');
+    }
+  }
+
+  panel.hidden = false;
+  show('Preparing source photos…');
+  elapsed.textContent = '0 s elapsed';
+  const url = `/api/render-progress?id=${encodeURIComponent(id)}`;
+  let checking = false;
+  const timer = setInterval(async () => {
+    elapsed.textContent = `${Math.floor((performance.now() - started) / 1000)} s elapsed`;
+    if (checking || controller.signal.aborted) return;
+    checking = true;
+    try {
+      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      // The server can only report progress once it has received the render request.
+      if (!response.ok) return;
+      const progress = await response.json();
+      if (!controller.signal.aborted && typeof progress?.message === 'string') show(progress.message, progress.step, progress.steps);
+    } catch {
+      // Progress is informational; the render request itself reports failures.
+    } finally {
+      checking = false;
+    }
+  }, 1000);
+
+  return {
+    saving() {
+      controller.abort();
+      show('Saving render…');
+    },
+    stop() {
+      clearInterval(timer);
+      controller.abort();
+      panel.hidden = true;
+      show('');
+      elapsed.textContent = '';
+    }
+  };
+}
+
 build.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (renderButton.disabled) return;
   const output = event.submitter?.value || 'preview';
-  const lab = byId('model-lab');
-  const model = byId('lab-image-model')?.selectedOptions[0];
-  const supportsWebp = model?.value ? model.dataset.family === 'gpt' : acceptsWebp;
+  const local = engine.mode === 'local';
+  const lab = foundryLab();
+  const endpoint = local ? '/api/local/render' : lab ? '/api/dev/render' : '/api/render';
+  const model = lab?.querySelector('#lab-image-model').selectedOptions[0];
+  const supportsWebp = model?.value ? model.dataset.family === 'gpt' : engine.acceptsWebp;
   const request = new FormData(build);
   if (model?.value) request.set('image-model', model.value);
   // A part locked by the client's product is disabled, and FormData skips disabled inputs: send
@@ -1725,14 +1832,18 @@ build.addEventListener('submit', async (event) => {
   const parts = currentParts();
   const madeFrom = { url: sourceUrl, key: photoKey(output) };
   rendering = output;
-  updateControls(output === 'sheet' ? 'Creating your final studio image…' : 'Creating your studio preview…');
   let message;
+  let progress;
   try {
+    const id = crypto.randomUUID();
+    request.set('progress-id', id);
+    progress = trackRenderProgress(id, local);
+    updateControls();
     const plan = output === 'sheet' ? viewPlan() : null;
     if (plan?.error) throw new Error(plan.error);
-    const spec = output === 'sheet' ? layoutSpec() : null;
-    const angles = spec ? selectedAngles() : [];
-    const layout = spec ? await createSourceLayout(spec.files) : null;
+    const panels = output === 'sheet' ? sourcePanels(plan) : null;
+    const angles = panels ? selectedAngles() : [];
+    const layout = panels ? await createSourceLayout(panels) : null;
     if (layout) request.set('layout', layout);
     for (const { kind, angle } of plan?.panels ?? []) request.append('panel', `${kind}:${angle.id}`);
     if (plan?.studio) request.set('plan', 'studio');
@@ -1755,11 +1866,14 @@ build.addEventListener('submit', async (event) => {
     }
     // A source sheet still being drawn must not take the screen from this render.
     renderStarts += 1;
-    const response = await fetch(lab ? '/api/dev/render' : '/api/render', { method: 'POST', body: request });
+    const response = await fetch(endpoint, { method: 'POST', body: request });
     if (!response.ok) {
-      const detail = await response.json();
-      throw new Error(detail.error || 'The concept could not be rendered.');
+      if (local && response.status === 503) void engineMode.refreshLocal();
+      else if (!local && [401, 403].includes(response.status)) void engineMode.refreshFoundry();
+      const detail = await response.json().catch(() => null);
+      throw new Error(detail?.error || 'The concept could not be rendered.');
     }
+    progress.saving();
     const blob = await response.blob();
     let historyIssue = '';
     try {
@@ -1795,6 +1909,7 @@ build.addEventListener('submit', async (event) => {
   } catch (error) {
     message = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
   } finally {
+    progress?.stop();
     rendering = null;
     updateControls(message);
   }
@@ -1816,17 +1931,12 @@ themeToggle.addEventListener('click', () => {
 });
 showTheme();
 
-try {
-  const response = await fetch('/api/status');
-  if (!response.ok) throw new Error();
-  const status = await response.json();
-  renderingEnabled = status.renderingEnabled;
-  vehicleRecognition = status.vehicleRecognition === true;
-  acceptsWebp = status.acceptsWebp !== false;
-  engineMessage = status.setupMessage;
-} catch {
-  engineMessage = 'Render engine offline. Restart the studio and refresh.';
-}
-engineKnown = true;
-updateVehicleTools();
-updateControls();
+const engineMode = createEngineMode((status) => {
+  engine = status;
+  const labAllowed = String(Boolean(status.labAllowed));
+  if (build.dataset.modelLabAllowed !== labAllowed) {
+    build.dataset.modelLabAllowed = labAllowed;
+    build.dispatchEvent(new Event('engine-mode-change'));
+  }
+  updateControls();
+});

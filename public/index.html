@@ -64,7 +64,11 @@
       <div class="topbar-end">
         <button type="button" class="ghost-button" id="present" title="Show the image full screen for the client"><svg class="icon"><use href="#i-present"/></svg>Present</button>
         <span class="divider" aria-hidden="true"></span>
-        <p class="engine-status" id="engine-status" role="status"><svg class="icon"><use href="#i-check"/></svg><span>Checking engine…</span></p>
+        <div class="segmented engine-mode" role="group" aria-label="Render engine">
+          <button type="button" data-engine="foundry" aria-pressed="true">Foundry</button>
+          <button type="button" data-engine="local" aria-pressed="false" title="Downloads about 13 GB on first use">Local</button>
+        </div>
+        <p class="engine-status" id="engine-status" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Checking Foundry…</span></p>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="true" title="Switch theme">
           <span class="visually-hidden" id="theme-label">Dark mode</span>
           <svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg>
@@ -157,6 +161,7 @@
       <div class="viewport" id="viewport">
         <div class="view-stamp" id="view-stamp">Sample concept</div>
         <img id="vehicle" src="/studio-coupe.webp" alt="Factory-stock red Mazda RX-7 FD, shown from the front three-quarter angle">
+        <div class="source-views" id="source-views" role="group" aria-label="Source photos in final panel order" hidden></div>
         <img id="before" alt="Original client car photo" hidden>
         <div class="compare" id="compare" hidden>
           <span class="compare-line" aria-hidden="true"><i><svg class="icon" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></svg></i></span>
@@ -188,6 +193,27 @@
         <h2 class="customize-title" id="customize-title">Customize</h2>
         <fieldset id="options" aria-label="Car customizations"></fieldset>
         <div class="render-tools">
+          <section class="engine-panel" id="local-engine" aria-label="Local setup" hidden>
+            <p id="local-engine-message" class="muted" role="status"></p>
+            <div class="engine-progress" id="local-progress" hidden>
+              <progress id="local-download" aria-label="Local runtime and model downloads"></progress>
+              <p id="local-download-size" class="muted"></p>
+              <p id="local-catalog-progress" class="muted" role="status"></p>
+            </div>
+            <dl class="engine-models" id="local-models" hidden></dl>
+            <button type="button" class="button secondary" id="local-retry" hidden>Retry setup</button>
+          </section>
+          <section class="engine-panel" id="foundry-access" aria-label="Foundry access" hidden>
+            <p id="foundry-access-message" class="muted" role="status"></p>
+            <p id="foundry-request-id" class="muted" hidden></p>
+            <div class="engine-request" id="foundry-request" hidden>
+              <label class="visually-hidden" for="foundry-name">Your name</label>
+              <input type="text" id="foundry-name" placeholder="Your name" autocomplete="name" maxlength="60" required form="foundry-access-form">
+              <button type="submit" class="button secondary" id="foundry-send" form="foundry-access-form">Request access</button>
+            </div>
+            <p id="foundry-request-error" class="error" role="alert" hidden></p>
+            <button type="button" class="text-button" id="foundry-refresh">Refresh access</button>
+          </section>
           <p class="render-state" id="render-state"><i aria-hidden="true"></i><span id="render-state-text">Load a photo to start</span></p>
           <div class="render-actions">
             <button type="submit" id="render" value="preview" disabled>
@@ -199,13 +225,21 @@
               <small>High quality · 1920 × 1080</small>
             </button>
           </div>
+          <div class="engine-progress render-progress" id="render-progress" hidden>
+            <div class="render-progress-caption">
+              <p id="render-progress-message" role="status"></p>
+              <p class="muted"><span id="render-progress-step" hidden></span><span id="render-elapsed"></span></p>
+            </div>
+            <progress id="render-progress-bar" aria-label="Image generation progress"></progress>
+          </div>
           <p class="help" id="render-help" role="status">Checking render engine…</p>
         </div>
       </form>
+      <form id="foundry-access-form"></form>
     </aside>
   </div>
 
-  <!-- Opens when Jev does not get the car on the first try. -->
+  <!-- Opens when vehicle detection needs a choice. -->
   <dialog class="dialog" id="model-dialog" aria-labelledby="model-dialog-title" aria-describedby="model-dialog-text">
     <div class="dialog-head">
       <svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>

@@ -1,0 +1,13 @@
+{
+  "name": "pitlane-foundry-relay",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": "24.x" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@azure/data-tables": "^13.3.2",
+    "@azure/functions": "^4.7.2",
+    "@azure/identity": "^4.13.0"
+  }
+}

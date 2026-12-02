@@ -205,6 +205,17 @@ let makesCache;
 const familiesCache = new Map();
 let localCatalog;
 
+export function readVehicleCatalog(data) {
+  const catalog = new Map();
+  for (const entry of Array.isArray(data?.makes) ? data.makes : []) {
+    const code = String(entry?.code ?? '');
+    const name = prettyMake(entry?.name ?? '');
+    const models = Array.isArray(entry?.models) ? entry.models.map((model) => String(model ?? '')).filter(Boolean) : [];
+    if (/^\d+$/.test(code) && name && models.length) catalog.set(code, { code, name, models });
+  }
+  return catalog.size ? catalog : null;
+}
+
 // Read once per process. A missing, unreadable or partial file simply falls back to the API.
 async function loadLocalCatalog() {
   if (localCatalog !== undefined) return localCatalog;
@@ -213,15 +224,7 @@ async function loadLocalCatalog() {
     return localCatalog;
   }
   try {
-    const data = JSON.parse(await readFile(catalogFilePath, 'utf8'));
-    const map = new Map();
-    for (const entry of Array.isArray(data?.makes) ? data.makes : []) {
-      const code = String(entry?.code ?? '');
-      const name = prettyMake(entry?.name ?? '');
-      const models = Array.isArray(entry?.models) ? entry.models.map((model) => String(model ?? '')).filter(Boolean) : [];
-      if (/^\d+$/.test(code) && name && models.length) map.set(code, { code, name, models });
-    }
-    localCatalog = map.size ? map : null;
+    localCatalog = readVehicleCatalog(JSON.parse(await readFile(catalogFilePath, 'utf8')));
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn(`Local car catalog ignored: ${error.message}`);
     localCatalog = null;
@@ -275,7 +278,7 @@ async function fetchModelNames(code) {
   return names.filter(Boolean);
 }
 
-function familiesFor(code, names) {
+function familiesFor(names) {
   const value = groupFamilies(names);
   // The decision API takes at most 255 options. Grouping keeps every family; if a catalog ever
   // grows past that, stop with a clear message instead of dropping models in silence.
@@ -283,7 +286,6 @@ function familiesFor(code, names) {
   if (value.length > MAX_OPTIONS - 1) {
     throw new VehicleError(422, 'The car catalog has too many model families for this make. Type the make and model instead.');
   }
-  familiesCache.set(code, { until: Date.now() + MODELS_TTL, value });
   return value;
 }
 
@@ -304,8 +306,9 @@ async function catalogFamilies(code) {
   if (cached && Date.now() < cached.until) return cached.value;
   const local = await loadLocalCatalog();
   const entry = local?.get(String(code));
-  if (entry) return familiesFor(code, entry.models);
-  return familiesFor(code, await fetchModelNames(code));
+  const value = familiesFor(entry?.models ?? await fetchModelNames(code));
+  familiesCache.set(code, { until: Date.now() + MODELS_TTL, value });
+  return value;
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -376,17 +379,20 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
   let response;
   const started = performance.now();
   try {
-    response = await fetch(service.url, {
+    response = await (service.fetch ?? fetch)(service.url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000)
+      signal: AbortSignal.timeout(service.protocol === 'ollama' ? 120_000 : 30_000)
     });
   } catch {
+    if (service.protocol === 'ollama') throw new VehicleError(502, 'The local decision model did not respond. Try detecting again.');
     throw new VehicleError(502, 'Could not reach the decision model. Check the connection and try again.');
   }
   if (!response.ok) {
+    if (service.protocol === 'ollama') throw new VehicleError(502, `The local decision model could not read this photo set (HTTP ${response.status}).`);
+    if (service.relay && [401, 403].includes(response.status)) throw new VehicleError(403, 'Foundry access changed. Check this workstation’s approval status.');
     if ([401, 403].includes(response.status)) {
       throw new VehicleError(502, service.azure
         ? 'Azure denied the decision request. Check the resource key or the Azure CLI account’s inference access.'
@@ -409,7 +415,7 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     throw new VehicleError(502, 'The decision model returned no answer.');
   }
   onDecision?.(result, performance.now() - started);
-  if (service.azure && Object.keys(questions).some((name) => answers[name]?.type !== questions[name].type)) {
+  if ((service.azure || service.protocol === 'ollama') && Object.keys(questions).some((name) => answers[name]?.type !== questions[name].type)) {
     throw new VehicleError(422, 'The decision model did not answer all questions. Try a clearer photo or another model.');
   }
   return answers;
@@ -431,14 +437,14 @@ function alternatives(answer, options) {
     .slice(0, 2);
 }
 
-export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision }) {
-  const service = decisionService(model);
+export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision,
+  service = decisionService(model), offlineCatalog }) {
   if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
   if (checkPhotos && jpegs.length < 2) return { sameModel: 1 };
   let headers;
   try {
-    headers = service.azure ? await azureHeaders(service.key) : { Authorization: `Bearer ${service.key}` };
+    headers = service.azure ? await azureHeaders(service.key) : service.key ? { Authorization: `Bearer ${service.key}` } : {};
   } catch (error) {
     throw new VehicleError(503, error.message);
   }
@@ -457,7 +463,7 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
     return { sameModel: round(Number(answer?.same_model?.noul) || 0) };
   }
 
-  const makes = await catalogMakes();
+  const makes = offlineCatalog ? [...offlineCatalog.values()] : await catalogMakes();
 
   const makeCriteria = {};
   const makeOptions = new Map();
@@ -507,7 +513,7 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
   const bodyConfidence = Number(first?.body?.confidence) || 0;
   const body = style && !style.hidden && bodyConfidence >= MIN_BODY ? style.id : null;
 
-  const families = await catalogFamilies(make.code);
+  const families = offlineCatalog ? familiesFor(make.models) : await catalogFamilies(make.code);
   const modelCriteria = {};
   const modelOptions = new Map();
   for (const [index, label] of families.entries()) {

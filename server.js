@@ -7,7 +7,10 @@ import { FINAL_FRAME, MAX_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PH
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
 import { identifyVehicle } from './vehicle.js';
-import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService } from './image-model-lab.js';
+import { beginLocalSetup, localDecisionService, localStatus, renderLocally, withLocalDevice } from './local-ai.js';
+import { localImageModels, localVisionModel } from './local-runtime.js';
+import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService, sharedImageModel } from './image-model-lab.js';
+import { approvedFoundryToken, foundryAccessStatus, foundryRelay, requestFoundryAccess } from './foundry-access.js';
 
 // The browser always loads the current catalog, so the server validates every choice (parts,
 // body styles, view angles) against the same file, reloaded whenever catalog.js changes.
@@ -44,6 +47,14 @@ const imageQuality = process.env.IMAGE_QUALITY?.trim() || 'low';
 const azureApi = useMai ? `${azureResource}.services.ai.azure.com/mai` : `${azureResource}.openai.azure.com/openai`;
 const editsUrl = useAzure ? `https://${azureApi}/v1/images/edits` : 'https://api.openai.com/v1/images/edits';
 const defaultImageService = { azure: useAzure, prefix, key: useAzure ? azureApiKey : apiKey, family: useMai ? 'mai' : 'gpt', url: editsUrl };
+const sharedFoundry = !useAzure && !apiKey;
+const devModelsEnabled = modelLabEnabled || sharedFoundry;
+const sharedRecognition = sharedFoundry && !vehicleRecognitionConfigured;
+const sharedLabRecognition = sharedFoundry && !labDecisionConfigured;
+const sharedPreview = 'MAI-Image-2.7-Flash';
+const sharedFinal = 'MAI-Image-2.7';
+const sharedDecision = 'Microsoft-Decision-1.1';
+const sharedDecisionIds = [sharedDecision, 'gpt-6-luna'];
 // Any file directly inside public/ with one of these extensions is served, so a new design-bay
 // file works without touching the server. Names are plain (no folders, no dots before the
 // extension), so a request can never reach outside public/.
@@ -285,22 +296,84 @@ async function frameFinalPng(bytes) {
   }).png().toBuffer();
 }
 
-async function renderCar(req, res, lab = false) {
-  if (!lab) {
+async function assertLocalReady() {
+  const status = await localStatus();
+  if (!status.supported) throw new RequestError(503, 'Automatic Local setup is available on Windows x64.');
+  if (status.state !== 'ready') throw new RequestError(503, status.message || 'Select Local and finish installing the local models first.');
+}
+
+const renderProgress = new Map();
+const progressIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+function progressReporter(id) {
+  if (id === null) return () => {};
+  if (typeof id !== 'string' || !progressIdPattern.test(id)) throw new RequestError(400, 'Invalid render progress ID.');
+  if (renderProgress.has(id)) throw new RequestError(409, 'This render request is already in progress.');
+  const job = { progress: { message: 'Preparing reference photos…' } };
+  renderProgress.set(id, job);
+  setTimeout(() => renderProgress.delete(id), 20 * 60_000).unref();
+  return (progress) => { job.progress = progress; };
+}
+
+async function requestAccess(req, res) {
+  if (!sharedFoundry) throw new RequestError(409, 'This workstation already has its own image service configuration.');
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new RequestError(415, 'Send a name to request approval.');
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1024) throw new RequestError(413, 'The approval request is too large.');
+    chunks.push(chunk);
+  }
+  let name;
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    name = typeof body.name === 'string' ? body.name.trim() : '';
+  } catch {
+    throw new RequestError(400, 'Send a name to request approval.');
+  }
+  if (!name || name.length > 60 || /[\p{Cc}]/u.test(name)) throw new RequestError(400, 'Enter a name between 1 and 60 characters.');
+  try {
+    sendJson(res, 200, await requestFoundryAccess(name));
+  } catch (error) {
+    const message = error.message.startsWith('Too many approval requests') ? error.message : 'Could not request access. Check the connection and try again.';
+    throw new RequestError(502, message);
+  }
+}
+
+async function requireFoundryApproval() {
+  const token = await approvedFoundryToken();
+  if (!token) throw new RequestError(403, 'This workstation needs approval for Foundry. Check access status or switch to Local.');
+  return token;
+}
+
+async function renderCar(req, res, mode) {
+  const local = mode === 'local';
+  const lab = mode === 'lab';
+  const shared = !local && sharedFoundry;
+  let relayKey;
+  if (local) await assertLocalReady();
+  else if (shared) relayKey = await requireFoundryApproval();
+  else if (!lab) {
     const issue = configurationIssue();
     if (issue) throw new RequestError(503, issue);
   }
   const form = await readForm(req);
+  const report = progressReporter(form.get('progress-id'));
+  const output = form.get('output') ?? 'preview';
+  if (!['preview', 'sheet'].includes(output)) throw new RequestError(400, 'Choose a preview or a studio sheet.');
   const override = lab && form.has('image-model');
-  const service = override ? modelLabService(form.get('image-model')) : defaultImageService;
+  let service = override && !shared ? modelLabService(form.get('image-model')) : defaultImageService;
+  if (shared) {
+    const selected = sharedImageModel(override ? form.get('image-model') : output === 'preview' ? sharedPreview : sharedFinal);
+    service = selected && { ...selected, relay: true, key: relayKey, url: `${foundryRelay}/api/render` };
+  }
   if (!service) throw new RequestError(400, 'Choose an available image editing model in the lab.');
   if (lab) {
     const issue = configurationIssue(service);
     if (issue) throw new RequestError(503, issue);
   }
-  const output = form.get('output') ?? 'preview';
-  if (!['preview', 'sheet'].includes(output)) throw new RequestError(400, 'Choose a preview or a studio sheet.');
-  const model = service.id ?? (output === 'preview' ? previewModel : finalModel);
+  const model = local ? localImageModels[output] : service.id ?? (output === 'preview' ? previewModel : finalModel);
   const references = form.getAll('reference');
   const angles = form.getAll('angle');
   const layouts = form.getAll('layout');
@@ -336,7 +409,7 @@ async function renderCar(req, res, lab = false) {
     if (!(photo instanceof File) || !PHOTO_TYPES.includes(photo.type) || !photo.size) {
       throw new RequestError(400, 'Choose JPEG, PNG or WebP car photos.');
     }
-    if (service.family !== 'gpt' && photo.type === 'image/webp') {
+    if (!local && service.family !== 'gpt' && photo.type === 'image/webp') {
       const family = service.family === 'mai' ? 'MAI' : 'FLUX';
       throw new RequestError(415, `${family} requires JPEG or PNG. Load the WebP in the design bay to convert it.`);
     }
@@ -365,6 +438,50 @@ async function renderCar(req, res, lab = false) {
       throw new RequestError(400, 'Could not open the main image for the 16:9 final. Choose it again.');
     }
   }
+  let png;
+  let usage;
+  let seconds;
+  if (local) {
+    const started = performance.now();
+    report({ message: 'Waiting for the local GPU…' });
+    try {
+      png = await withLocalDevice(() => renderLocally(prompt, photos, output, report));
+    } catch (error) {
+      throw new RequestError(502, error.message);
+    }
+    seconds = (performance.now() - started) / 1000;
+  } else {
+    const primaryName = multiView ? 'source-layout' : 'car';
+    report({ message: 'Waiting for the image service…' });
+    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products }));
+  }
+  report({ message: 'Preparing the finished image…' });
+  let nativeSize;
+  try {
+    nativeSize = await sharp(png).metadata();
+  } catch {
+    throw new RequestError(502, 'The image service returned an unreadable image.');
+  }
+  const cost = local ? { usd: 0 } : estimateImageCost(model, usage, nativeSize, referenceSizes);
+  if (output === 'sheet') {
+    try {
+      png = await frameFinalPng(png);
+    } catch {
+      throw new RequestError(502, 'The image service returned an unreadable final image.');
+    }
+  }
+  if (cost) {
+    res.setHeader('X-Pitlane-Cost-Usd', cost.usd.toFixed(5));
+    if (cost.outputOnly || local) res.setHeader('X-Pitlane-Cost-Basis', local ? 'local' : 'output-only');
+  }
+  res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
+  res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
+  report({ message: 'Render complete.' });
+  res.writeHead(200, { 'Content-Type': 'image/png' });
+  res.end(png);
+}
+
+async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products }) {
   let edit;
   if (service.family === 'flux') {
     edit = await fluxEditBody(model, prompt, photos);
@@ -373,7 +490,6 @@ async function renderCar(req, res, lab = false) {
     edit.set('prompt', prompt);
     edit.set('model', model);
     const imageField = service.family === 'mai' || photos.length === 1 ? 'image' : 'image[]';
-    const primaryName = multiView ? 'source-layout' : 'car';
     photos.forEach((photo, index) => {
       const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product' : `reference-${index}`;
       edit.append(imageField, photo, `${name}.${photo.type.split('/')[1]}`);
@@ -397,6 +513,7 @@ async function renderCar(req, res, lab = false) {
       signal: AbortSignal.timeout(240_000)
     });
     if (!response.ok) {
+      if (service.relay && [401, 403].includes(response.status)) throw new RequestError(403, 'Foundry access changed. Check this workstation’s approval status.');
       if (service.azure && [401, 403].includes(response.status)) {
         if (service.key) throw new RequestError(502, `Azure denied the edit. Check that ${service.prefix}_API_KEY belongs to the configured resource and key access is enabled.`);
         throw new RequestError(502, 'Azure denied the edit. Check the az login account and its inference access to this Foundry resource.');
@@ -416,36 +533,20 @@ async function renderCar(req, res, lab = false) {
   const seconds = (performance.now() - apiStarted) / 1000;
   const image = result?.data?.[0]?.b64_json;
   if (!image) throw new RequestError(502, 'The image service returned no concept. Try again.');
-  let png = Buffer.from(image, 'base64');
-  let nativeSize;
-  try {
-    nativeSize = await sharp(png).metadata();
-  } catch {
-    throw new RequestError(502, 'The image service returned an unreadable image.');
-  }
-  const cost = estimateImageCost(model, result.usage, nativeSize, referenceSizes);
-  if (output === 'sheet') {
-    try {
-      png = await frameFinalPng(png);
-    } catch {
-      throw new RequestError(502, 'The image service returned an unreadable final image.');
-    }
-  }
-  if (cost) {
-    res.setHeader('X-Pitlane-Cost-Usd', cost.usd.toFixed(5));
-    if (cost.outputOnly) res.setHeader('X-Pitlane-Cost-Basis', 'output-only');
-  }
-  res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
-  res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
-  res.writeHead(200, { 'Content-Type': 'image/png' });
-  res.end(png);
+  return { png: Buffer.from(image, 'base64'), usage: result.usage, seconds };
 }
 
 // Vehicle recognition: one photo in, a typed make, model family and body style out. The catalog
 // and the decision model are optional; without a key the design bay hides the button and this
 // route explains why instead of calling anything.
-async function recognizeVehicle(req, res, lab = false) {
-  if (!(lab ? labDecisionConfigured : vehicleRecognitionConfigured)) {
+async function recognizeVehicle(req, res, mode) {
+  const lab = mode === 'lab';
+  const local = mode === 'local';
+  const shared = !local && (lab ? sharedLabRecognition : sharedRecognition);
+  let relayKey;
+  if (local) await assertLocalReady();
+  else if (shared) relayKey = await requireFoundryApproval();
+  else if (!(lab ? labDecisionConfigured : vehicleRecognitionConfigured)) {
     throw new RequestError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   }
   const form = await readForm(
@@ -466,9 +567,10 @@ async function recognizeVehicle(req, res, lab = false) {
     if (photo.size > MAX_PHOTO_BYTES) throw new RequestError(413, 'Each photo must be no larger than 8 MB.');
   }
   const { BODY_STYLES } = await currentCatalog();
-  const defaultModel = lab ? labDecisionModel : vehicleRecognitionModel;
+  const defaultModel = local ? localVisionModel : shared ? sharedDecision : lab ? labDecisionModel : vehicleRecognitionModel;
   const model = lab && form.has('decision-model') ? form.get('decision-model') : defaultModel;
-  if (model !== defaultModel && !decisionLabCatalog().some(({ id, available }) => id === model && available)) {
+  const availableModels = shared ? sharedDecisionIds : decisionLabCatalog().filter(({ available }) => available).map(({ id }) => id);
+  if (model !== defaultModel && !availableModels.includes(model)) {
     throw new RequestError(400, 'Choose an available decision model in the lab.');
   }
   const checkPhotos = form.get('check') === 'photos';
@@ -481,7 +583,16 @@ async function recognizeVehicle(req, res, lab = false) {
   } : undefined;
   let result;
   try {
-    result = await identifyVehicle({ files: photos, bodyStyles: BODY_STYLES, checkPhotos, model, onDecision });
+    const options = { files: photos, bodyStyles: BODY_STYLES, checkPhotos, model, onDecision };
+    if (local) {
+      result = await withLocalDevice(async () => {
+        const { service, catalog } = await localDecisionService();
+        return identifyVehicle({ ...options, service, offlineCatalog: catalog });
+      });
+    } else if (shared) {
+      const service = { relay: true, key: relayKey, protocol: model === sharedDecision ? 'microsoft' : 'luna', deployment: model, url: `${foundryRelay}/api/decision` };
+      result = await identifyVehicle({ ...options, service });
+    } else result = await identifyVehicle(options);
   } catch (error) {
     if (lab && error.status) {
       sendJson(res, error.status, { error: error.message, decisionLab: stats });
@@ -501,35 +612,62 @@ const server = createServer(async (req, res) => {
     const portSuffix = server.address().port === 80 ? '' : `:${server.address().port}`;
     const allowedHosts = [`127.0.0.1${portSuffix}`, `localhost${portSuffix}`];
     if (!allowedHosts.includes(req.headers.host)) throw new RequestError(403, 'Use the local studio address.');
-    const pathname = new URL(req.url, 'http://localhost').pathname;
-    if (req.method === 'POST' && (pathname === '/api/render' || (modelLabEnabled && pathname === '/api/dev/render'))) {
-      assertSameOrigin(req);
-      await renderCar(req, res, pathname === '/api/dev/render');
+    const url = new URL(req.url, 'http://localhost');
+    const { pathname } = url;
+    const mode = pathname.startsWith('/api/local/') ? 'local' : pathname.startsWith('/api/dev/') ? 'lab' : 'default';
+    if (req.method === 'GET' && pathname === '/api/render-progress') {
+      const progress = renderProgress.get(url.searchParams.get('id'))?.progress;
+      if (!progress) throw new RequestError(404, 'No progress is available yet.');
+      sendJson(res, 200, progress);
       return;
     }
-    if (req.method === 'GET' && modelLabEnabled && pathname === '/api/dev/models') {
+    if (req.method === 'POST' && pathname === '/api/access/request') {
+      assertSameOrigin(req);
+      await requestAccess(req, res);
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/local/status') {
+      sendJson(res, 200, await localStatus());
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/local/setup') {
+      assertSameOrigin(req);
+      sendJson(res, 202, await beginLocalSetup());
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/api/render' || pathname === '/api/local/render' || (devModelsEnabled && pathname === '/api/dev/render'))) {
+      assertSameOrigin(req);
+      await renderCar(req, res, mode);
+      return;
+    }
+    if (req.method === 'GET' && devModelsEnabled && pathname === '/api/dev/models') {
+      const decisionModels = sharedLabRecognition ? decisionLabCatalog().map((entry) => ({ ...entry, available: sharedDecisionIds.includes(entry.id) })) : decisionLabCatalog();
       sendJson(res, 200, {
-        models: modelLabCatalog(), imageQuality, previewModel, finalModel,
-        decisionModels: decisionLabCatalog(), decisionModel: labDecisionModel, decisionEnabled: labDecisionConfigured
+        models: modelLabCatalog(sharedFoundry), imageQuality, previewModel: sharedFoundry ? sharedPreview : previewModel,
+        finalModel: sharedFoundry ? sharedFinal : finalModel, decisionModels,
+        decisionModel: sharedLabRecognition ? sharedDecision : labDecisionModel,
+        decisionEnabled: sharedLabRecognition ? (await foundryAccessStatus()).state === 'approved' : labDecisionConfigured
       });
       return;
     }
-    if (req.method === 'POST' && (pathname === '/api/identify-vehicle' || (modelLabEnabled && pathname === '/api/dev/identify-vehicle'))) {
+    if (req.method === 'POST' && (pathname === '/api/identify-vehicle' || pathname === '/api/local/identify-vehicle' || (devModelsEnabled && pathname === '/api/dev/identify-vehicle'))) {
       assertSameOrigin(req);
-      await recognizeVehicle(req, res, pathname === '/api/dev/identify-vehicle');
+      await recognizeVehicle(req, res, mode);
       return;
     }
     if (req.method === 'GET' && pathname === '/api/status') {
-      const setupMessage = configurationIssue();
+      const access = sharedFoundry ? await foundryAccessStatus() : undefined;
+      const setupMessage = access ? (access.state === 'approved' ? null : 'Request approval to use Foundry, or select Local.') : configurationIssue();
       sendJson(res, 200, {
         renderingEnabled: !setupMessage,
-        vehicleRecognition: vehicleRecognitionConfigured,
-        vehicleModel: vehicleRecognitionModel,
-        provider,
-        model: finalModel,
-        previewModel,
-        acceptsWebp: !useMai,
-        setupMessage
+        vehicleRecognition: sharedRecognition ? access.state === 'approved' : vehicleRecognitionConfigured,
+        vehicleModel: sharedRecognition ? sharedDecision : vehicleRecognitionModel,
+        provider: access ? 'Azure AI Foundry' : provider,
+        model: access ? sharedFinal : finalModel,
+        previewModel: access ? sharedPreview : previewModel,
+        acceptsWebp: !useMai && !access,
+        setupMessage,
+        access
       });
       return;
     }

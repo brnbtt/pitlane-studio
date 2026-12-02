@@ -30,11 +30,18 @@ function available(model) {
   return model.maxImages !== 0 && enabledModels.has(model.id) && /^[a-z0-9-]+$/i.test(services[model.family] ?? '');
 }
 
-export function modelLabCatalog() {
+export const sharedImageModels = ['MAI-Image-2.7-Flash', 'MAI-Image-2.7', 'MAI-Image-2.6-Flash', 'MAI-Image-2.6',
+  'gpt-image-1-mini', 'gpt-image-1.5', 'gpt-image-2', 'gpt-image-2.5-flare', 'FLUX.2-pro', 'FLUX.2-flex'];
+
+export function modelLabCatalog(shared = false) {
   return models.map((model) => {
     const { id, family, price, note, maxImages } = model;
-    return { id, family, price, note, available: available(model), generationOnly: maxImages === 0 };
+    return { id, family, price, note, available: shared ? sharedImageModels.includes(id) : available(model), generationOnly: maxImages === 0 };
   });
+}
+
+export function sharedImageModel(id) {
+  return sharedImageModels.includes(id) ? models.find((model) => model.id === id) : null;
 }
 
 export function modelLabService(id) {

@@ -123,6 +123,29 @@ function addDevPanel() {
 // ---- Model lab -------------------------------------------------------------------------
 
 const usd = (value, decimals = 4) => `$${Number(value).toFixed(decimals)}`;
+const labAllowed = () => byId('build').dataset.modelLabAllowed === 'true';
+const labChanged = () => byId('build').dispatchEvent(new Event('model-lab-change'));
+let loadingLab = false;
+
+function showModelLab(lab) {
+  lab.hidden = !labAllowed();
+  for (const select of lab.querySelectorAll('select')) select.disabled = lab.hidden;
+  labChanged();
+}
+
+async function syncModelLab() {
+  const lab = byId('model-lab');
+  if (lab) showModelLab(lab);
+  if (lab || !labAllowed() || loadingLab) return;
+  loadingLab = true;
+  try {
+    await addModelLab();
+  } catch (error) {
+    console.warn('Model lab could not load:', error);
+  } finally {
+    loadingLab = false;
+  }
+}
 
 function imagePrice({ family, price, generationOnly }) {
   if (price.flat) return `${usd(price.flat, 2)} per ${generationOnly ? 'generation' : 'edit'}`;
@@ -141,7 +164,7 @@ async function addModelLab() {
   lab.open = true;
   lab.style.cssText = 'border:1px dashed var(--line-strong);border-radius:8px;padding:.65rem;display:grid;min-width:0';
   lab.innerHTML = `
-    <summary class="micro" style="cursor:pointer">Model lab · local testing</summary>
+    <summary class="micro" style="cursor:pointer">Model lab · Foundry</summary>
     <div style="display:grid;gap:.45rem;margin-top:.5rem">
       <label for="lab-image-model">Image model</label>
       <select id="lab-image-model" style="width:100%;min-width:0" aria-describedby="lab-image-info"></select>
@@ -164,8 +187,6 @@ async function addModelLab() {
   }
   const showImagePrice = () => {
     const model = config.models.find(({ id }) => id === image.value);
-    byId('render').querySelector('small').textContent = model ? 'Same photo angle' : 'Same angle · fast model';
-    byId('render-sheet').querySelector('small').textContent = model ? '1920 × 1080 PNG' : 'High quality · 1920 × 1080';
     if (model) {
       const { family, price } = model;
       const rate = price.squareOutput ? ` USD / 1M tokens: ${usd(price.text, 2)} text in, ${usd(price.image, 2)} image in, ${usd(price.output, 2)} image out.` : '';
@@ -179,7 +200,10 @@ async function addModelLab() {
     };
     node('lab-image-info').textContent = `Preview: ${summary(config.previewModel)}. Final: ${summary(config.finalModel)}.`;
   };
-  image.addEventListener('change', showImagePrice);
+  image.addEventListener('change', () => {
+    showImagePrice();
+    labChanged();
+  });
   showImagePrice();
 
   const decision = node('lab-decision-model');
@@ -218,7 +242,7 @@ async function addModelLab() {
     line.hidden = false;
   });
   byId('render-state').before(lab);
-  byId('build').dispatchEvent(new Event('model-lab-ready'));
+  showModelLab(lab);
 }
 
 // ---- Copy log ---------------------------------------------------------------------------
@@ -349,7 +373,8 @@ function copyLog(event) {
 
 function addButtons() {
   addDevPanel();
-  void addModelLab().catch((error) => console.warn('Model lab could not load:', error));
+  byId('build').addEventListener('engine-mode-change', () => void syncModelLab());
+  void syncModelLab();
   const download = byId('download');
   if (download && !byId('copy-log')) {
     const button = document.createElement('button');

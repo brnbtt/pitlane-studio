@@ -37,12 +37,13 @@ async function historyRequest(mode, operate) {
 
 export async function saveRender(blob, headers, { output, vehicle }) {
   const model = headers.get('X-Pitlane-Model');
+  const costBasis = headers.get('X-Pitlane-Cost-Basis');
   await historyRequest('readwrite', (store) => store.add({
     blob, output, vehicle, createdAt: Date.now(),
     model: model ? decodeURIComponent(model) : '',
     seconds: headers.get('X-Pitlane-Seconds'),
     cost: headers.get('X-Pitlane-Cost-Usd'),
-    outputOnly: headers.get('X-Pitlane-Cost-Basis') === 'output-only'
+    outputOnly: costBasis === 'output-only', local: costBasis === 'local'
   }));
   if (dialog.open) void refreshHistory();
 }
@@ -61,7 +62,7 @@ function showEntry() {
   const record = records.find(({ id }) => String(id) === picker.value);
   entry.hidden = download.hidden = !record;
   if (!record) return;
-  const cost = record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const cost = record.local ? 'Local · no API charge' : record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
   const time = record.seconds === null ? '' : ` · ${record.seconds} s`;
   details.textContent = `${record.model || 'Model unavailable'}${time} · ${cost}`;
   imageUrl = URL.createObjectURL(record.blob);
