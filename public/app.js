@@ -477,7 +477,7 @@ for (const zone of [productBox.querySelector('#product-drop'), productBox.queryS
 }
 
 let activeGroup = categories[0].group;
-function showGroup(id) {
+function showGroup(id, { advance = false } = {}) {
   activeGroup = id;
   const group = groups.find((candidate) => candidate.id === id);
   for (const button of groupBar.children) button.setAttribute('aria-pressed', String(button.dataset.group === id));
@@ -486,9 +486,19 @@ function showGroup(id) {
   }
   sectionTitle.textContent = group.label;
   resetGroup.querySelector('span').textContent = `Reset ${group.label.toLowerCase()}`;
-  // A group opens on its first part when none of its rows is open yet.
   const rows = [...panels.children].filter((panel) => panel.dataset.group === id);
-  if (!rows.some((panel) => panel.open)) rows[0].open = true;
+  const settled = rows.some((panel) => panel.classList.contains('fitted'));
+  if (advance) {
+    // The guided build starts every tab on its first part, even one with choices already made.
+    for (const panel of rows) panel.open = panel === rows[0];
+  } else if (settled) {
+    // A tab that already carries choices comes back as a summary: the completed cards stay
+    // minimized with their green outline, and clicking one opens it on demand.
+    for (const panel of rows) panel.open = false;
+  } else if (!rows.some((panel) => panel.open)) {
+    // A fresh tab opens on its first part.
+    rows[0].open = true;
+  }
   updateResetButton();
 }
 
@@ -520,7 +530,8 @@ resetGroup.addEventListener('click', () => {
   options.dispatchEvent(new Event('change'));
 });
 
-// Picking an option sums the row up and opens the next part of the group, like a guided build.
+// Picking an option sums the row up and opens the next part of the group, like a guided build;
+// after the last part of a tab, the build moves on to the next tab.
 panels.addEventListener('change', (event) => {
   if (!event.isTrusted || event.target.type !== 'radio') return;
   const panel = event.target.closest('details.part');
@@ -531,7 +542,12 @@ panels.addEventListener('change', (event) => {
   if (next) {
     next.open = true;
     requestAnimationFrame(() => next.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    return;
   }
+  const nextGroup = groups[groups.findIndex(({ id }) => id === panel.dataset.group) + 1];
+  if (!nextGroup) return;
+  showGroup(nextGroup.id, { advance: true });
+  requestAnimationFrame(() => panels.scrollTo({ top: 0 }));
 });
 
 // A toggle reads as part of its category ("Roof · Gloss black"), never as a separate part. The
