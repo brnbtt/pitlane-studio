@@ -71,11 +71,13 @@ export function finalModes(count) {
   return ['photos', 'studio'];
 }
 
-// Sheet panels are 16:9 tiles centered on the frame, using three columns for five or more views.
+export const layoutColumns = (count) => count <= 1 ? 1 : Math.ceil(Math.sqrt(count));
+
+// Sheet panels are 16:9 tiles centered on the frame, using up to four columns.
 // A panel much taller than the photo would leave empty space the model tends to fill by
 // enlarging the car.
 export function layoutCells(count, width, height, gap) {
-  const cols = count === 1 ? 1 : count <= 4 ? 2 : 3;
+  const cols = layoutColumns(count);
   const rows = Math.ceil(count / cols);
   let cellWidth = (width - gap * (cols - 1)) / cols;
   let cellHeight = cellWidth * 9 / 16;

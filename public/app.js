@@ -1,6 +1,6 @@
 import { bodyKitIcons } from './body-kit-art.js';
 import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
-import { buildViewPlan, finalModes, layoutCells, studioViewPlan } from './views.js';
+import { buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
 import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
@@ -1100,9 +1100,9 @@ function sourcePanels(plan = viewPlan()) {
 }
 
 function showSourcePanels(panels) {
-  const wide = panels.length > 4;
-  sourceViews.dataset.rows = Math.ceil(panels.length / (wide ? 3 : 2));
-  sourceViews.classList.toggle('many-photos', wide);
+  const columns = Math.max(2, layoutColumns(panels.length));
+  sourceViews.dataset.rows = Math.ceil(panels.length / columns);
+  sourceViews.style.setProperty('--source-columns', columns * 2);
   sourceViews.classList.toggle('three-photos', panels.length === 3);
   sourceViews.replaceChildren(...panels.map(({ angle, file }, index) => {
     const card = document.createElement('figure');

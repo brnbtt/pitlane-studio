@@ -42,11 +42,11 @@ function fakeTable() {
   };
 }
 
-function imageEdit(model, token) {
+function imageEdit(model, token, count = 1) {
   const form = new FormData();
   form.set('model', model);
   form.set('prompt', 'Paint this car blue.');
-  form.set('image', new Blob([png], { type: 'image/png' }), 'car.png');
+  for (let i = 0; i < count; i++) form.append('image', new Blob([png], { type: 'image/png' }), 'car.png');
   return relayRequest('render', { method: 'POST', headers: bearer(token), body: form });
 }
 
@@ -88,6 +88,16 @@ test('only approved devices can call Foundry; approval and revocation survive ne
   assert.equal(calls, 1);
   const list = await handlers.admin(relayRequest('owner/devices'), context);
   assert.deepEqual(Object.keys(list.jsonBody.devices[0]).sort(), ['decisionLimit', 'name', 'renderLimit', 'requestId', 'requestedAt', 'state', 'updatedAt']);
+});
+
+test('the relay forwards all sixteen GPT images and retains the five-input MAI limit', async () => {
+  const service = createFoundryClient({ getToken: async () => ({ token: 'test-azure-token' }) }, async (_url, options) => {
+    assert.equal(options.body.getAll('image[]').length, 16);
+    return Response.json({ data: [] });
+  });
+  await service('render', imageEdit('gpt-image-2.5-flare', 'none', 16));
+  await assert.rejects(() => service('render', imageEdit('gpt-image-2.5-flare', 'none', 17)), { status: 400 });
+  await assert.rejects(() => service('render', imageEdit('MAI-Image-2.7', 'none', 6)), { status: 400 });
 });
 
 test('the owner can give one device higher limits without consuming the default pool or resetting today’s use', async () => {

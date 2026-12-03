@@ -248,8 +248,8 @@ test('eight car photos and a product fit in one five-input edit without adding d
   assert.match(edit.prompt, /Input image 4 is a detail-only sheet/);
   const { width, height } = await sharp(png).metadata();
   assert.deepEqual([width, height], [1920, 1080]);
-  assert.equal(await failure(await render([...files, ['reference', 'brown']], 'sheet', [], { 'product-part': 'wheels' })),
-    '400 Choose at most 7 additional car photos.');
+  assert.equal(await failure(await render([...files, ...Array.from({ length: 9 }, () => ['reference', 'brown'])], 'sheet', [], { 'product-part': 'wheels' })),
+    '400 Choose at most 15 additional car photos.');
 });
 
 test('a GT wing is a numbered change that shows from the front too', async () => {
@@ -606,6 +606,34 @@ test('image lab routes to the selected Foundry endpoint and quotes edit cost', a
   assert.equal(standard.headers.get('x-pitlane-model'), 'MAI-Image-2.7', 'history records the model that actually ran');
   assert.equal(standard.headers.get('x-pitlane-cost-basis'), 'output-only');
   assert.match(standard.headers.get('x-pitlane-cost-usd'), /^\d+\.\d{5}$/);
+});
+
+test('GPT Image gets sixteen separate inputs and keeps the product last when the layout fills a slot', async () => {
+  const form = buildForm('sheet');
+  form.set('image-model', 'gpt-image-2.5-flare');
+  const photo = new Blob([await png('red')], { type: 'image/png' });
+  form.set('photo', photo, 'car.png');
+  for (let i = 0; i < 15; i++) form.append('reference', photo, `reference-${i}.png`);
+  const endpoint = new URL('/api/dev/render', url);
+  for (const withLayout of [false, true]) {
+    if (withLayout) {
+      form.delete('reference');
+      for (let i = 0; i < 15; i++) form.append('angle', photo, `angle-${i}.png`);
+      form.set('layout', photo, 'layout.png');
+      form.set('product', new Blob([await png('blue')], { type: 'image/png' }), 'product.png');
+      form.set('product-part', 'wheels');
+    }
+    const sent = once(server, 'message');
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    const [edit] = await sent;
+    assert.equal(edit.images.length, 16);
+    if (withLayout) {
+      assert.match(edit.prompt, /exactly 16 photographed view/);
+      assert.match(edit.prompt, /Input image 15 is a detail-only sheet/);
+      assert.equal(edit.images.at(-1).color, '0000ff');
+    } else assert.doesNotMatch(edit.prompt, /detail-only sheet/);
+  }
 });
 
 test('vehicle recognition needs a car photo and stays inside the studio', async () => {

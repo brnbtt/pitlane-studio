@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 // Upload limits and the final frame are read once at startup; changing them needs a restart.
-import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
+import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
 import { layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
@@ -452,9 +452,10 @@ async function renderCar(req, res, mode) {
   // Fit every other original into a separate reference, never into another output view.
   let detailFile;
   let referenceSheetIndex = 0;
-  if (photos.length > MAX_EDIT_IMAGES) {
+  const imageLimit = !local && service.family === 'gpt' ? MAX_GPT_EDIT_IMAGES : MAX_EDIT_IMAGES;
+  if (photos.length > imageLimit) {
     const partImages = designs.length + products.length;
-    const firstBundled = MAX_EDIT_IMAGES - partImages - 1;
+    const firstBundled = imageLimit - partImages - 1;
     const bundledCount = photos.length - partImages - firstBundled;
     try {
       const { file, width, height } = await bundleReferencePhotos(photos.slice(firstBundled, firstBundled + bundledCount));
@@ -519,6 +520,33 @@ async function renderCar(req, res, mode) {
   res.end(png);
 }
 
+async function photosForSharedGpt(photos) {
+  // Leave room for multipart headers and the prompt inside the relay's 56 MiB transport cap.
+  const maxBytes = 55 * 1024 * 1024;
+  if (photos.reduce((sum, photo) => sum + photo.size, 0) <= maxBytes) return photos;
+  const perPhoto = Math.floor(maxBytes / photos.length);
+  const ready = [];
+  for (const photo of photos) {
+    if (photo.size <= perPhoto) {
+      ready.push(photo);
+      continue;
+    }
+    const original = Buffer.from(await photo.arrayBuffer());
+    const encode = (edge, quality) => sharp(original).autoOrient().resize(edge, edge, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: FINAL_FRAME.background }).jpeg({ quality }).toBuffer();
+    let bytes;
+    try {
+      bytes = await encode(1920, 90);
+      if (bytes.length > perPhoto) bytes = await encode(1024, 82);
+    } catch {
+      throw new RequestError(400, 'Could not prepare an image for the shared Foundry upload. Choose the photos again.');
+    }
+    if (bytes.length > perPhoto) throw new RequestError(413, 'The photos exceed the shared Foundry upload size. Try smaller files.');
+    ready.push(new Blob([bytes], { type: 'image/jpeg' }));
+  }
+  return ready;
+}
+
 async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile }) {
   let edit;
   if (service.family === 'flux') {
@@ -528,10 +556,11 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
     edit.set('prompt', prompt);
     edit.set('model', model);
     const imageField = service.family === 'mai' || photos.length === 1 ? 'image' : 'image[]';
+    const ready = service.relay && service.family === 'gpt' ? await photosForSharedGpt(photos) : photos;
     photos.forEach((photo, index) => {
       const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product'
         : photo === detailFile ? 'detail-references' : `reference-${index}`;
-      edit.append(imageField, photo, `${name}.${photo.type.split('/')[1]}`);
+      edit.append(imageField, ready[index], `${name}.${ready[index].type.split('/')[1]}`);
     });
     if (service.family === 'gpt') {
       edit.set('n', '1');
