@@ -1,7 +1,8 @@
 // Both the garage menu and the image-edit prompt use these choices.
 // 8 MB as shown in the design bay and in error messages.
 export const MAX_PHOTO_BYTES = 8_000_000;
-export const MAX_REFERENCE_PHOTOS = 3;
+export const MAX_REFERENCE_PHOTOS = 7;
+export const MAX_DECISION_PHOTOS = 4;
 // The MAI edits API takes at most five images per request (photos, source sheet and drawings).
 export const MAX_EDIT_IMAGES = 5;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];

@@ -64,6 +64,7 @@ test('each photo count offers its final layouts, the default first', () => {
   assert.deepEqual(finalModes(2), ['photos', 'four']);
   assert.deepEqual(finalModes(3), ['four', 'photos'], 'three photos: complete the sheet with the missing angle');
   assert.deepEqual(finalModes(4), ['photos', 'studio'], 'four photos: the photos, or studio views');
+  assert.deepEqual(finalModes(8), ['photos', 'studio'], 'larger photo sets still offer the four generated studio angles');
   const studio = studioViewPlan();
   assert.ok(studio.studio);
   assert.deepEqual(studio.panels.map(({ kind, angle }) => `${kind}:${angle.id}`), ['generate:front34', 'generate:side', 'generate:rear34', 'generate:front']);
@@ -71,7 +72,7 @@ test('each photo count offers its final layouts, the default first', () => {
 
 test('sheet tiles are 16:9, inside the frame and never overlapping', () => {
   const { width, height } = FINAL_FRAME;
-  for (const count of [1, 2, 3, 4]) {
+  for (let count = 1; count <= 8; count++) {
     const cells = layoutCells(count, width, height, 4);
     assert.equal(cells.length, count);
     for (const { x, y, w, h } of cells) {

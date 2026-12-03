@@ -198,10 +198,13 @@ test('a wheel design drawing goes last, is named in the wheel instruction, and n
   // Without a drawing the instruction does not mention one.
   const { edit: plain } = await captureRender([['photo', '#ff0000']], 'preview', [], { paint: 'original', wheels: 'ten-spoke' });
   assert.ok(!plain.prompt.includes('flat drawing'));
-  // A drawing without a new design, or a request over the image limit, is refused.
+  // A drawing without a new design is refused; with one, it stays last even with bundled references.
   assert.equal(await failure(await render([['photo', 'red'], ['design', 'green']], 'preview')), '400 A wheel design drawing needs a new wheel design.');
   const sixImages = [['photo', 'red'], ['angle', 'blue'], ['angle', 'white'], ['angle', 'black'], ['layout', 'green'], ['design', 'gray']];
-  assert.equal(await failure(await render(sixImages, 'sheet', [], { wheels: 'mesh' })), '400 The image service takes at most 5 images per edit.');
+  const { edit: bundled } = await captureRender(sixImages, 'sheet', [], { wheels: 'mesh' });
+  assert.equal(bundled.images.length, 5);
+  assert.equal(bundled.images.at(-1).color, '808080');
+  assert.ok(bundled.prompt.includes('Input image 4 is a detail-only sheet'));
 });
 
 test('a product photo goes last, takes its part\'s place in the list, and needs that part on Original', async () => {
@@ -231,8 +234,22 @@ test('a product photo goes last, takes its part\'s place in the list, and needs 
     '400 Choose which part your product replaces.');
   assert.equal(await failure(await render([['photo', 'red'], ['product', 'green'], ['design', 'gray']], 'preview', [], { wheels: 'mesh', 'product-part': 'spoiler' })),
     '400 Send either a wheel design drawing or a product image, not both.');
-  const sixImages = [['photo', 'red'], ['angle', 'blue'], ['angle', 'white'], ['angle', 'black'], ['layout', 'green'], ['product', 'gray']];
-  assert.equal(await failure(await render(sixImages, 'sheet', [], { 'product-part': 'wheels' })), '400 The image service takes at most 5 images per edit.');
+});
+
+test('eight car photos and a product fit in one five-input edit without adding detail-only views', async () => {
+  const files = [['layout', 'green'], ['photo', 'red'], ['angle', 'blue'], ['angle', 'white'], ['angle', 'black'],
+    ['angle', 'purple'], ['angle', 'orange'], ['reference', 'yellow'], ['reference', 'pink'], ['product', 'gray']];
+  const { edit, png } = await captureRender(files, 'sheet', [], { 'product-part': 'wheels' });
+  assert.equal(edit.images.length, 5);
+  assert.deepEqual(edit.images.slice(0, 3).map(({ color }) => color), ['008000', 'ff0000', '0000ff']);
+  assert.equal(edit.images.at(-1).color, '808080');
+  assert.deepEqual([edit.images[3].width, edit.images[3].height], [2304, 1296]);
+  assert.match(edit.prompt, /exactly 6 photographed view/);
+  assert.match(edit.prompt, /Input image 4 is a detail-only sheet/);
+  const { width, height } = await sharp(png).metadata();
+  assert.deepEqual([width, height], [1920, 1080]);
+  assert.equal(await failure(await render([...files, ['reference', 'brown']], 'sheet', [], { 'product-part': 'wheels' })),
+    '400 Choose at most 7 additional car photos.');
 });
 
 test('a GT wing is a numbered change that shows from the front too', async () => {

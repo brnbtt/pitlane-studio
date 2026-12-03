@@ -48,6 +48,10 @@ Draw every panel at its requested angle as one photo shoot of one car: the same 
 
 Deliver one studio photograph from the first photo's exact viewing angle. Keep the same visible parts of the car; do not turn it to show an unseen side. The background is always the plain Pitlane studio described above, never the original surroundings, even partly. No captions, graphics, or text overlays.
 
+## Detail sheet
+
+Input image {{reference_sheet_index}} is a detail-only sheet of additional original photos of this car. Use its panels to resolve shape, trim and parts. Follow the output layout specified above. Do not copy the detail sheet's layout, add panels for its angles, or use it as a product or wheel design reference.
+
 ## Rear-only changes
 
 These parts belong only to the rear of the car. Wherever the rear bumper is visible, in a photograph or in a panel you are asked to draw, including a rear three-quarter view, they are required and appear identical in every such view: the same tips, count and diffuser seen from that angle. Only if no image shows the rear bumper, leave them out entirely; they must never be moved to another part of the car to make them visible.
