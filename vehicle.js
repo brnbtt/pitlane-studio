@@ -437,11 +437,7 @@ function alternatives(answer, options) {
     .slice(0, 2);
 }
 
-export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision,
-  service = decisionService(model), offlineCatalog }) {
-  if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
-  const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
-  if (checkPhotos && jpegs.length < 2) return { sameModel: 1 };
+async function decisionHeaders(service) {
   let headers;
   try {
     headers = service.azure ? await azureHeaders(service.key) : service.key ? { Authorization: `Bearer ${service.key}` } : {};
@@ -450,6 +446,47 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
   }
   headers['Content-Type'] = 'application/json';
   if (service.protocol === 'jev') headers['TypeSafe-Danger-Zone-Images'] = 'true';
+  return headers;
+}
+
+// "Use my product": the body kit parts a product photo can be, keyed by the catalog's part ids.
+// Wheels are left out on purpose: the wheel product has its own card and never needs a guess.
+export const KIT_PART_CRITERIA = {
+  front: 'A front lip, front splitter or chin spoiler that mounts along the bottom edge of the front bumper.',
+  skirts: 'Side skirts or side sill extensions that run along the bottom of the car between the front and rear wheels.',
+  diffuser: 'A rear diffuser: a panel with vertical fins or channels that mounts under the rear bumper.',
+  spoiler: 'A rear spoiler or wing that mounts on the trunk lid, the tailgate or the rear edge of the roof.',
+  fenders: 'Fender flares, wheel-arch extensions or widebody fenders that go around the wheels.',
+  hood: 'A hood (bonnet), for example a vented, scooped or carbon fiber hood.',
+  exhaust: 'Exhaust tips, tailpipes or a muffler with visible tips.'
+};
+// Below this the studio leaves the photo waiting for a part instead of guessing.
+const MIN_PART = 0.5;
+
+export async function identifyPart({ file, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
+  if (!service) throw new VehicleError(503, 'Configure a decision model in .env and restart to identify the part from a photo.');
+  const jpeg = await decisionJpeg(file);
+  const request = { service, headers: await decisionHeaders(service), onDecision };
+  // The shared relay validates the state and requires a market, as in vehicle recognition.
+  const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), {
+    part: {
+      type: 'choice',
+      instructions: 'The image `photos[0]` is a product photo of an aftermarket car part, shown on its own or fitted to a car. Which body kit part is the product?',
+      criteria: { ...KIT_PART_CRITERIA, other: 'Something else: a wheel, a whole car with no single part in focus, or not a car part.' }
+    }
+  }, [jpeg]);
+  const choice = answers?.part?.choice;
+  const confidence = round(Number(answers?.part?.confidence) || 0);
+  const known = typeof choice === 'string' && Object.hasOwn(KIT_PART_CRITERIA, choice);
+  return { part: known && confidence >= MIN_PART ? choice : null, confidence };
+}
+
+export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision,
+  service = decisionService(model), offlineCatalog }) {
+  if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
+  const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
+  if (checkPhotos && jpegs.length < 2) return { sameModel: 1 };
+  const headers = await decisionHeaders(service);
   const request = { service, headers, onDecision };
 
   // The photo check only answers whether the set is one car; the studio runs it when photos are

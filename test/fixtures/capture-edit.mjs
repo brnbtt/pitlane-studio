@@ -23,7 +23,9 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       ? Object.fromEntries(request.questions.map(({ name, choices }) => [name, { criteria: Object.fromEntries((choices ?? []).map(({ value, description }) => [value, description])) }]))
       : request.questions;
     let answers;
-    if (questions.same_model && !questions.make) {
+    if (questions.part) {
+      answers = { part: { type: 'choice', choice: 'spoiler', confidence: 0.91, probabilities: {} } };
+    } else if (questions.same_model && !questions.make) {
       answers = { same_model: { type: 'noul', noul: 0.2 } };
     } else if (questions.model) {
       const chosen = optionKey(questions.model.criteria, 'RX-7');

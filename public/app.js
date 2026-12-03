@@ -3,7 +3,7 @@ import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
 import { buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
-import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
+import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
 const shortName = (name, max = 26) => {
@@ -338,27 +338,47 @@ for (const category of categories) {
   panels.append(panel);
 }
 
-// "Use my product": a photo of a real part the client picked (a wheel, spoiler or splitter) goes to
-// the render as the last image and takes that part's place; its catalog options lock on Original.
-// Loading a product from a web link is not supported: the studio saves the image and uploads it.
-let product = null;
-const productGroups = new Set(PRODUCT_PARTS.map(({ category }) => categories.find(({ id }) => id === category)?.group));
-const productCategory = () => categories.find(({ id }) => id === PRODUCT_PARTS.find((part) => part.id === product?.part)?.category);
-const productKey = () => (product ? `${product.part}:${product.file.name}:${product.file.size}:${product.file.lastModified}` : '');
-const productBox = document.createElement('section');
-productBox.className = 'product';
-productBox.setAttribute('aria-label', 'Use my product');
-productBox.innerHTML = `
-  <button type="button" class="product-open"><svg class="icon"><use href="#i-swap"/></svg>Use my product</button>
+// "Use my product": photos of real parts the client picked go to the render as the last images, one
+// per part, and take those parts' places; their catalog options lock on Original. Wheels keeps one
+// product card; Body kit takes several photos, one row each, with the part chosen in the row
+// (preselected when the decision model recognizes it). A kit photo with no part yet waits in the
+// list and is not rendered. Loading a product from a web link is not supported: the studio saves
+// the image and uploads it.
+const products = new Map();
+let pendingProducts = [];
+let productSeq = 0;
+const productPart = (id) => PRODUCT_PARTS.find((part) => part.id === id);
+const partGroup = (part) => categories.find(({ id }) => id === part?.category)?.group;
+const wheelPart = PRODUCT_PARTS.find((part) => partGroup(part) === 'wheels');
+const kitParts = PRODUCT_PARTS.filter((part) => partGroup(part) === 'kit');
+const partCategory = (id) => categories.find((category) => category.id === productPart(id)?.category);
+const productOf = (category) => [...products.values()].find(({ part }) => partCategory(part) === category);
+const productEntryKey = ({ part, file }) => `${part}:${file.name}:${file.size}:${file.lastModified}`;
+const productKey = () => PRODUCT_PARTS.map(({ id }) => products.get(id)).filter(Boolean).map(productEntryKey).join('|');
+const kitEntries = () => [...[...products.values()].filter(({ part }) => partGroup(productPart(part)) === 'kit'), ...pendingProducts]
+  .sort((a, b) => a.seq - b.seq);
+const newProduct = (saved, part = null) => ({ seq: ++productSeq, file: saved.file, url: URL.createObjectURL(saved.file), size: saved.size, part });
+const productLinkHelp = "Product links aren't supported: upload the image.";
+
+const openButton = '<button type="button" class="product-open"><svg class="icon"><use href="#i-swap"/></svg>Use my product</button>';
+const closeButton = (label) => `<button type="button" class="icon-button plain product-close" aria-label="Close ${label}" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>`;
+
+// Wheels: one photo, always the wheel.
+const wheelBox = document.createElement('section');
+wheelBox.className = 'product product-slot';
+wheelBox.dataset.productGroup = 'wheels';
+wheelBox.setAttribute('aria-label', 'Use my product');
+wheelBox.innerHTML = `
+  ${openButton}
   <div class="product-panel" hidden>
     <div class="product-head">
       <h4>Add product reference</h4>
-      <button type="button" class="icon-button plain product-close" aria-label="Close product reference" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+      ${closeButton('product reference')}
     </div>
     <input type="file" id="product-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp">
     <label for="product-file" class="product-drop" id="product-drop">
       <svg class="icon"><use href="#i-image"/></svg>
-      <span><b>Upload product image</b><small>Drop JPG, PNG or WEBP · up to 8 MB</small></span>
+      <span><b>Upload wheel image</b><small>Drop JPG, PNG or WEBP · up to 8 MB</small></span>
     </label>
     <div class="product-card" id="product-card" hidden>
       <img alt="" id="product-thumb">
@@ -370,98 +390,250 @@ productBox.innerHTML = `
       <span class="part-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
       <div class="product-actions">
         <label for="product-file" class="button secondary"><svg class="icon"><use href="#i-swap"/></svg>Replace</label>
-        <button type="button" class="button secondary square" id="product-delete" aria-label="Delete product image" title="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
+        <button type="button" class="button secondary square" id="product-delete" data-product-control aria-label="Delete product image" title="Delete"><svg class="icon"><use href="#i-trash"/></svg></button>
       </div>
     </div>
-    <label class="product-apply">Apply to <select id="product-part"></select></label>
-    <p class="help" id="product-help">Product links aren't supported: upload the image.</p>
+    <p class="help" id="product-help">${productLinkHelp}</p>
   </div>`;
-panels.prepend(productBox);
-const productPart = productBox.querySelector('#product-part');
-for (const { id, label } of PRODUCT_PARTS) productPart.add(new Option(label, id));
-const productPanel = productBox.querySelector('.product-panel');
-const productOpen = productBox.querySelector('.product-open');
-function showProductPanel(open) {
-  productPanel.hidden = !open;
-  productOpen.hidden = open;
-}
-productOpen.addEventListener('click', () => {
-  // Apply to starts on the part of the group on screen.
-  if (!product) productPart.value = PRODUCT_PARTS.find(({ category }) => categories.find(({ id }) => id === category)?.group === activeGroup)?.id ?? productPart.value;
-  showProductPanel(true);
-});
-productBox.querySelector('.product-close').addEventListener('click', () => showProductPanel(Boolean(product)));
 
-// The product's part goes back to Original: one choice per part, and the product wins.
-function lockProductPart() {
-  const category = productCategory();
-  const original = category && options.querySelector(`input[name="${category.id}"][value="original"]`);
-  if (original) original.checked = true;
+// Body kit: one drop zone for several photos, then one row per photo with its part.
+const kitBox = document.createElement('section');
+kitBox.className = 'product kit-products';
+kitBox.dataset.productGroup = 'kit';
+kitBox.setAttribute('aria-label', 'Use my product');
+kitBox.innerHTML = `
+  ${openButton}
+  <div class="product-panel" hidden>
+    <div class="product-head">
+      <h4>Add product references</h4>
+      ${closeButton('product references')}
+    </div>
+    <input type="file" id="kit-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" multiple>
+    <label for="kit-file" class="product-drop" id="kit-drop">
+      <svg class="icon"><use href="#i-image"/></svg>
+      <span><b>Upload product images</b><small>One photo per part · JPG, PNG or WEBP · up to 8 MB</small></span>
+    </label>
+    <ul class="kit-list" id="kit-list" aria-label="Product photos"></ul>
+    <p class="help" id="kit-help">${productLinkHelp}</p>
+  </div>`;
+const productBoxes = [wheelBox, kitBox];
+panels.prepend(...productBoxes);
+
+const boxHasProducts = (box) => (box === wheelBox ? products.has(wheelPart.id) : kitEntries().length > 0);
+function showProductPanel(box, open) {
+  box.querySelector('.product-panel').hidden = !open;
+  box.querySelector('.product-open').hidden = open;
 }
-const productHelp = () => '';
-function updateProduct() {
-  const loaded = Boolean(product);
-  productBox.querySelector('#product-card').hidden = !loaded;
-  productBox.querySelector('#product-drop').hidden = loaded;
-  productBox.classList.toggle('loaded', loaded);
-  if (loaded) {
-    productBox.querySelector('#product-thumb').src = product.url;
-    productBox.querySelector('#product-name').textContent = shortName(product.file.name);
-    productBox.querySelector('#product-name').title = product.file.name;
-    productBox.querySelector('#product-detail').textContent = `Uploaded image · ${product.size}`;
+for (const box of productBoxes) {
+  box.querySelector('.product-open').addEventListener('click', () => showProductPanel(box, true));
+  box.querySelector('.product-close').addEventListener('click', () => showProductPanel(box, boxHasProducts(box)));
+}
+
+// Every part with a product goes back to Original: one choice per part, and the product wins.
+function lockProductParts() {
+  for (const { part } of products.values()) {
+    const original = options.querySelector(`input[name="${partCategory(part)?.id}"][value="original"]`);
+    if (original) original.checked = true;
   }
 }
-async function useProductFile(file) {
-  const help = productBox.querySelector('#product-help');
+
+// Moves a photo to a part (or back to waiting with an empty part). A photo already on that part
+// goes back to waiting, so each part keeps exactly one photo.
+function assignProduct(entry, part) {
+  if ((entry.part ?? '') === part) return;
+  if (entry.part && products.get(entry.part) === entry) products.delete(entry.part);
+  else pendingProducts = pendingProducts.filter((other) => other !== entry);
+  entry.part = part || null;
+  if (!part) {
+    pendingProducts.push(entry);
+    return;
+  }
+  const previous = products.get(part);
+  if (previous) {
+    previous.part = null;
+    pendingProducts.push(previous);
+  }
+  products.set(part, entry);
+}
+
+function removeProduct(entry) {
+  if (entry.part && products.get(entry.part) === entry) products.delete(entry.part);
+  pendingProducts = pendingProducts.filter((other) => other !== entry);
+  URL.revokeObjectURL(entry.url);
+}
+
+// A part that just got its product sums up as the product card, and the build updates.
+function productsChanged(part) {
+  lockProductParts();
+  const row = partRows.get(partCategory(part)?.id);
+  if (row) row.panel.open = false;
+  updateProducts();
+  options.dispatchEvent(new Event('change'));
+}
+
+function kitRow(entry) {
+  const row = document.createElement('li');
+  row.className = `kit-product${entry.part ? '' : ' unassigned'}`;
+  row.title = entry.file.name;
+  const thumb = document.createElement('img');
+  thumb.alt = '';
+  thumb.src = entry.url;
+  const info = document.createElement('div');
+  info.className = 'kit-info';
+  const name = document.createElement('p');
+  name.className = 'product-name';
+  name.textContent = shortName(entry.file.name, 22);
+  const detail = document.createElement('small');
+  detail.textContent = entry.part ? entry.size : entry.guessing ? 'Identifying part…' : `${entry.size} · Choose part`;
+  info.append(name, detail);
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', `Part for ${entry.file.name}`);
+  select.dataset.productControl = '';
+  select.add(new Option('Choose part', ''));
+  for (const { id, label } of kitParts) select.add(new Option(label, id));
+  select.value = entry.part ?? '';
+  select.disabled = Boolean(rendering);
+  select.addEventListener('change', (event) => {
+    event.stopPropagation();
+    assignProduct(entry, select.value);
+    productsChanged(select.value);
+  });
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'button secondary square';
+  remove.dataset.productControl = '';
+  remove.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>';
+  remove.setAttribute('aria-label', `Delete ${entry.file.name}`);
+  remove.title = 'Delete';
+  remove.disabled = Boolean(rendering);
+  remove.addEventListener('click', () => {
+    const assigned = Boolean(entry.part);
+    removeProduct(entry);
+    if (assigned) productsChanged(null);
+    else updateProducts();
+  });
+  row.append(thumb, info, select, remove);
+  return row;
+}
+
+function updateProducts() {
+  const wheel = products.get(wheelPart.id);
+  wheelBox.querySelector('#product-card').hidden = !wheel;
+  wheelBox.querySelector('#product-drop').hidden = Boolean(wheel);
+  wheelBox.classList.toggle('loaded', Boolean(wheel));
+  if (wheel) {
+    wheelBox.querySelector('#product-thumb').src = wheel.url;
+    wheelBox.querySelector('#product-name').textContent = shortName(wheel.file.name);
+    wheelBox.querySelector('#product-name').title = wheel.file.name;
+    wheelBox.querySelector('#product-detail').textContent = `Uploaded image · ${wheel.size}`;
+  }
+  const entries = kitEntries();
+  kitBox.querySelector('#kit-list').replaceChildren(...entries.map(kitRow));
+  kitBox.querySelector('#kit-list').hidden = !entries.length;
+  const drop = kitBox.querySelector('#kit-drop');
+  drop.classList.toggle('compact', entries.length > 0);
+  drop.hidden = entries.length >= kitParts.length;
+  drop.querySelector('b').textContent = entries.length ? 'Add product images' : 'Upload product images';
+  kitBox.classList.toggle('loaded', entries.some(({ part }) => part));
+}
+
+async function useWheelFile(file) {
+  const help = wheelBox.querySelector('#product-help');
   help.classList.remove('error');
   try {
     const saved = await readPhoto(file);
-    if (product) URL.revokeObjectURL(product.url);
-    product = { file: saved.file, url: URL.createObjectURL(saved.file), part: productPart.value, size: saved.size };
-    lockProductPart();
-    updateProduct();
-    showProductPanel(true);
-    // The part's row sums up as the product card.
-    const row = partRows.get(productCategory()?.id);
-    if (row) row.panel.open = false;
-    help.textContent = productHelp();
+    const previous = products.get(wheelPart.id);
+    if (previous) removeProduct(previous);
+    products.set(wheelPart.id, newProduct(saved, wheelPart.id));
+    showProductPanel(wheelBox, true);
+    help.textContent = '';
+    productsChanged(wheelPart.id);
   } catch (error) {
     help.classList.add('error');
     help.textContent = error.message;
   }
-  options.dispatchEvent(new Event('change'));
 }
-function removeProduct() {
-  if (product) URL.revokeObjectURL(product.url);
-  product = null;
-  updateProduct();
-  const help = productBox.querySelector('#product-help');
+
+// The decision model suggests the part; a confident kit answer fills a free part silently. Anything
+// else (another part already taken, no answer, Local mode, a render running) leaves the row waiting.
+async function guessPart(entry) {
+  if (!engine || engine.mode === 'local') return;
+  const lab = foundryLab();
+  const model = lab?.querySelector('#lab-decision-model')?.value;
+  entry.guessing = true;
+  updateProducts();
+  try {
+    const request = new FormData();
+    request.set('photo', entry.file);
+    if (model) request.set('decision-model', model);
+    const response = await fetch(lab ? '/api/dev/identify-part' : '/api/identify-part', { method: 'POST', body: request });
+    const result = await response.json().catch(() => null);
+    const part = response.ok ? result?.part : null;
+    if (!rendering && pendingProducts.includes(entry) && kitParts.some(({ id }) => id === part) && !products.has(part)) {
+      entry.guessing = false;
+      assignProduct(entry, part);
+      productsChanged(part);
+    }
+  } catch {
+    // A failed guess only means the studio chooses the part by hand.
+  } finally {
+    entry.guessing = false;
+    updateProducts();
+  }
+}
+
+async function addKitFiles(files) {
+  const help = kitBox.querySelector('#kit-help');
   help.classList.remove('error');
-  help.textContent = "Product links aren't supported: upload the image.";
+  help.textContent = productLinkHelp;
+  const room = kitParts.length - kitEntries().length;
+  if (files.length > room) {
+    help.classList.add('error');
+    help.textContent = `One photo per part: add at most ${room} more.`;
+    return;
+  }
+  const added = [];
+  for (const file of files) {
+    try {
+      const entry = newProduct(await readPhoto(file));
+      pendingProducts.push(entry);
+      added.push(entry);
+    } catch (error) {
+      help.classList.add('error');
+      help.textContent = error.message;
+    }
+  }
+  if (added.length) showProductPanel(kitBox, true);
+  updateProducts();
+  await Promise.all(added.map(guessPart));
 }
-const productFile = productBox.querySelector('#product-file');
-productFile.addEventListener('change', () => {
-  const [file] = productFile.files;
-  productFile.value = '';
-  if (file) void useProductFile(file);
+
+const wheelFile = wheelBox.querySelector('#product-file');
+wheelFile.addEventListener('change', () => {
+  const [file] = wheelFile.files;
+  wheelFile.value = '';
+  if (file) void useWheelFile(file);
 });
-productBox.querySelector('#product-delete').addEventListener('click', () => {
-  removeProduct();
-  showProductPanel(false);
-  options.dispatchEvent(new Event('change'));
+wheelBox.querySelector('#product-delete').addEventListener('click', () => {
+  const wheel = products.get(wheelPart.id);
+  if (wheel) removeProduct(wheel);
+  wheelBox.querySelector('#product-help').textContent = productLinkHelp;
+  showProductPanel(wheelBox, false);
+  productsChanged(null);
 });
-productPart.addEventListener('change', (event) => {
-  event.stopPropagation();
-  if (!product) return;
-  product.part = productPart.value;
-  lockProductPart();
-  const row = partRows.get(productCategory()?.id);
-  if (row) row.panel.open = false;
-  productBox.querySelector('#product-help').textContent = productHelp();
-  options.dispatchEvent(new Event('change'));
+const kitFile = kitBox.querySelector('#kit-file');
+kitFile.addEventListener('change', () => {
+  const files = [...kitFile.files];
+  kitFile.value = '';
+  if (files.length) void addKitFiles(files);
 });
-// Drag and drop onto the drop zone or the product card.
-for (const zone of [productBox.querySelector('#product-drop'), productBox.querySelector('#product-card')]) {
+// Drag and drop onto the drop zones, the wheel card or the kit list.
+for (const [zone, drop] of [
+  [wheelBox.querySelector('#product-drop'), (files) => useWheelFile(files[0])],
+  [wheelBox.querySelector('#product-card'), (files) => useWheelFile(files[0])],
+  [kitBox.querySelector('#kit-drop'), addKitFiles],
+  [kitBox.querySelector('#kit-list'), addKitFiles]
+]) {
   zone.addEventListener('dragover', (event) => {
     if (rendering) return;
     event.preventDefault();
@@ -471,10 +643,11 @@ for (const zone of [productBox.querySelector('#product-drop'), productBox.queryS
   zone.addEventListener('drop', (event) => {
     event.preventDefault();
     zone.classList.remove('dragging');
-    const file = event.dataTransfer?.files?.[0];
-    if (file && !rendering) void useProductFile(file);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length && !rendering) void drop(files);
   });
 }
+updateProducts();
 
 let activeGroup = categories[0].group;
 function showGroup(id, { advance = false } = {}) {
@@ -482,7 +655,7 @@ function showGroup(id, { advance = false } = {}) {
   const group = groups.find((candidate) => candidate.id === id);
   for (const button of groupBar.children) button.setAttribute('aria-pressed', String(button.dataset.group === id));
   for (const panel of panels.children) {
-    panel.hidden = panel === productBox ? !productGroups.has(id) : panel.dataset.group !== id;
+    panel.hidden = panel.dataset.productGroup ? panel.dataset.productGroup !== id : panel.dataset.group !== id;
   }
   sectionTitle.textContent = group.label;
   resetGroup.querySelector('span').textContent = `Reset ${group.label.toLowerCase()}`;
@@ -526,7 +699,11 @@ resetGroup.addEventListener('click', () => {
     if (original) original.checked = true;
     if (category.toggle) options.querySelector(`input[name="${toggleName(category)}"]`).checked = false;
   }
-  if (product && productCategory()?.group === activeGroup) removeProduct();
+  // Waiting kit photos have no part yet; they belong to Body kit.
+  const reset = [...products.values(), ...pendingProducts]
+    .filter((entry) => (entry.part ? partGroup(productPart(entry.part)) : 'kit') === activeGroup);
+  for (const entry of reset) removeProduct(entry);
+  if (reset.length) updateProducts();
   options.dispatchEvent(new Event('change'));
 });
 
@@ -557,7 +734,7 @@ function fittedParts() {
     const value = build.elements[category.id].value;
     const option = category.options.find(({ id }) => id === value);
     const toggled = category.toggle && build.elements[toggleName(category)]?.checked;
-    if (product && productCategory() === category) {
+    if (productOf(category)) {
       return { category, option: { id: 'product', label: toggled ? `Your product · ${category.toggle.label}` : 'Your product' } };
     }
     if (!toggled) return { category, option };
@@ -569,14 +746,15 @@ function fittedParts() {
 // chips a render has not shown yet.
 let renderedParts = null;
 const partKey = (category) => `${build.elements[category.id].value}${category.toggle && build.elements[toggleName(category)]?.checked ? '+' : ''}`
-  + (product && productCategory() === category ? `#${productKey()}` : '');
+  + (productOf(category) ? `#${productEntryKey(productOf(category))}` : '');
 const currentParts = () => Object.fromEntries(categories.map((category) => [category.id, partKey(category)]));
 
 // A part row shows its current choice: the option's own art and its name. Closed, a fitted row
 // reads as a selected card.
 function updatePartRow(category, option) {
   const { panel, icon, value, pick, badge } = partRows.get(category.id);
-  const mine = Boolean(product) && productCategory() === category;
+  const product = productOf(category);
+  const mine = Boolean(product);
   const checked = options.querySelector(`input[name="${category.id}"]:checked`);
   const art = checked?.closest('.choice')?.querySelector('.card-art');
   if (mine) icon.innerHTML = `<img src="${product.url}" alt="">`;
@@ -692,10 +870,12 @@ function updateControls(message) {
   const busy = Boolean(rendering) || loadingPhoto;
   byId('rail').classList.toggle('busy', busy);
   // Lock the parts during a render but keep the rows browsable.
-  const locked = product ? productCategory()?.id : null;
-  for (const input of options.querySelectorAll('input')) input.disabled = Boolean(rendering) || (input.type === 'radio' && input.name === locked);
-  productPart.disabled = byId('product-delete').disabled = Boolean(rendering);
-  productBox.classList.toggle('busy', Boolean(rendering));
+  const locked = new Set([...products.values()].map(({ part }) => partCategory(part)?.id));
+  for (const input of options.querySelectorAll('input')) input.disabled = Boolean(rendering) || (input.type === 'radio' && locked.has(input.name));
+  for (const box of productBoxes) {
+    for (const control of box.querySelectorAll('[data-product-control]')) control.disabled = Boolean(rendering);
+    box.classList.toggle('busy', Boolean(rendering));
+  }
   resetGroup.disabled ||= Boolean(rendering);
   photoInput.disabled = byId('more-photos').disabled = busy;
   byId('final-views').disabled = busy;
@@ -1675,7 +1855,7 @@ function stepHistory(step) {
   const checked = new Set(buildHistory[index]);
   for (const input of options.querySelectorAll('input[type=radio], input[type=checkbox]')) input.checked = checked.has(`${input.name}=${input.value}`);
   // The part the client's product replaces stays on Original whatever the history says.
-  lockProductPart();
+  lockProductParts();
   options.dispatchEvent(new Event('change'));
 }
 byId('undo').addEventListener('click', () => stepHistory(-1));
@@ -1854,12 +2034,22 @@ build.addEventListener('submit', async (event) => {
       request.append(angles.includes(reference) ? 'angle' : 'reference', await imageForEdit(reference, supportsWebp));
     }
     const imageCount = (layout ? 1 : 0) + 1 + references.length;
-    // The server reserves a slot for the client's product and bundles excess car references.
-    if (product) {
-      request.set('product', await imageForEdit(product.file, supportsWebp));
-      request.set('product-part', product.part);
-    } else if (imageCount < MAX_EDIT_IMAGES) {
-      // The wheel drawing rides along only while the request stays within the image limit.
+    // Every assigned product goes last, in catalog order; the server bundles excess car references
+    // into one detail sheet, so the composition, that sheet and the products must fit in one edit.
+    // A WebP-capable cloud engine is the GPT family (as in supportsWebp); every other engine takes five.
+    const sent = PRODUCT_PARTS.map(({ id }) => products.get(id)).filter(Boolean);
+    const editLimit = !local && supportsWebp ? MAX_GPT_EDIT_IMAGES : MAX_EDIT_IMAGES;
+    const room = editLimit - (layout ? 1 : 0) - 2;
+    if (imageCount + sent.length > editLimit && sent.length > room) {
+      throw new Error(`This engine takes ${editLimit} images per edit: with these car photos, use at most ${Math.max(0, room)} product photos.`);
+    }
+    for (const entry of sent) {
+      request.append('product', await imageForEdit(entry.file, supportsWebp));
+      request.append('product-part', entry.part);
+    }
+    if (!sent.length && imageCount < MAX_EDIT_IMAGES) {
+      // The wheel drawing never travels with product photos, and rides along only while the
+      // request stays within the image limit.
       const drawing = await wheelDesignDrawing();
       if (drawing) request.set('design', drawing);
     }

@@ -7,7 +7,7 @@ import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES,
 import { layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
-import { identifyVehicle } from './vehicle.js';
+import { identifyPart, identifyVehicle } from './vehicle.js';
 import { beginLocalSetup, localDecisionService, localStatus, renderLocally, withLocalDevice } from './local-ai.js';
 import { localImageModels, localVisionModel } from './local-runtime.js';
 import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService, sharedImageModel } from './image-model-lab.js';
@@ -217,7 +217,12 @@ function groupWheelChanges(edits, text, hasDesignDrawing) {
   return changes;
 }
 
-async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDrawing, product, referenceSheetIndex) {
+// A product photo is named by its position from the end of the image list: the products go last,
+// in the order they were sent, so the last one is "The last image".
+const FROM_END = ['The last image', 'The second-to-last image', 'The third-to-last image', 'The fourth-to-last image',
+  'The fifth-to-last image', 'The sixth-to-last image', 'The seventh-to-last image', 'The eighth-to-last image'];
+
+async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDrawing, products, referenceSheetIndex) {
   const vehicle = describeVehicle(form, catalog);
   // Rear-only parts (exhaust, diffuser) are kept out of the required, numbered list: when no image
   // shows the rear, a required part gets placed somewhere visible, such as a front fog light.
@@ -231,9 +236,11 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
       throw new RequestError(400, `${option.label} does not fit this body style. Choose another ${category.label.toLowerCase()}.`);
     }
     // The client's product takes the category's place in the list; a catalog option would contradict it.
-    if (product?.category === category.id) {
+    // A product for a rear-only part (diffuser, exhaust) joins the optional rear list like the catalog option.
+    const product = products.find(({ part }) => part.category === category.id);
+    if (product) {
       if (option.id !== 'original') throw new RequestError(400, `Your product replaces the ${category.label.toLowerCase()}. Set it to Original.`);
-      edits.push(`product.${product.id}`);
+      (category.rearOnly ? rearEdits : edits).push(`product.${product.part.id}`);
     }
     if (option.id !== 'original') (category.rearOnly ? rearEdits : edits).push(`${category.id}.${option.id}`);
     if (category.toggle && form.get(`${category.id}-${category.toggle.id}`) === 'on') edits.push(`${category.id}.${category.toggle.id}`);
@@ -258,12 +265,14 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   }
   const layout = plan?.studio ? 'Final studio views' : plan ? 'Final four views' : output === 'sheet' ? 'Final' : 'Preview';
   let changeCount = 0;
+  const productImages = new Map(products.map(({ part, fromEnd }) => [`product.${part.id}`, FROM_END[fromEnd]]));
   const text = (heading) => {
     const body = sections.get(heading);
     if (!body) throw new RequestError(500, `Missing or empty section in IMAGE_PROMPT.md: ${heading}`);
     return body.replaceAll('{{view_count}}', String(viewCount)).replaceAll('{{change_count}}', String(changeCount))
       .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle)
-      .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex));
+      .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex))
+      .replaceAll('{{product_image}}', productImages.get(heading) ?? 'The last image');
   };
   // Numbered changes are easier for the model to apply and check one by one than a run of paragraphs.
   // A spoiler mounts on a trunk lid or at the top of a tailgate. With the body style known, the
@@ -414,13 +423,21 @@ async function renderCar(req, res, mode) {
   // An optional wheel design drawing always goes last, where the prompt says to find it.
   const designs = form.getAll('design');
   if (designs.length > 1) throw new RequestError(400, 'Send at most one wheel design drawing.');
-  // An optional product photo (a part the client chose) also goes last; the prompt names it as the
-  // last image, so it never travels with a design drawing.
+  // Optional product photos (parts the client chose) also go last, each paired with the part it
+  // replaces (`product` and `product-part` in the same order), one photo per part. The prompt names
+  // each by its position from the end, so they never travel with a design drawing.
   const products = form.getAll('product');
-  if (products.length > 1) throw new RequestError(400, 'Send at most one product image.');
+  const productParts = form.getAll('product-part');
   if (products.length && designs.length) throw new RequestError(400, 'Send either a wheel design drawing or a product image, not both.');
-  const product = products.length ? (catalog.PRODUCT_PARTS ?? []).find(({ id }) => id === form.get('product-part')) : null;
-  if (products.length && !product) throw new RequestError(400, 'Choose which part your product replaces.');
+  if (products.length !== productParts.length) throw new RequestError(400, 'Choose which part each product replaces.');
+  const productList = productParts.map((value, index) => {
+    const part = (catalog.PRODUCT_PARTS ?? []).find(({ id }) => id === value);
+    if (!part) throw new RequestError(400, 'Choose which part your product replaces.');
+    return { part, fromEnd: products.length - 1 - index };
+  });
+  for (const [index, { part }] of productList.entries()) {
+    if (productList.findIndex((other) => other.part === part) !== index) throw new RequestError(400, `Send only one photo for the ${part.label.toLowerCase()}.`);
+  }
   const photos = [...layouts, form.get('photo'), ...angles, ...references, ...designs, ...products];
   if (service.maxImages && photos.length > service.maxImages) {
     throw new RequestError(400, `${model} edits only one image. Try one photo without product or wheel references.`);
@@ -455,6 +472,11 @@ async function renderCar(req, res, mode) {
   const imageLimit = !local && service.family === 'gpt' ? MAX_GPT_EDIT_IMAGES : MAX_EDIT_IMAGES;
   if (photos.length > imageLimit) {
     const partImages = designs.length + products.length;
+    // The composition (source layout and main photo), one detail sheet and every part image must fit.
+    const room = imageLimit - layouts.length - 2 - designs.length;
+    if (products.length > room) {
+      throw new RequestError(400, `${model} takes ${imageLimit} images per edit: with these car photos, send at most ${Math.max(0, room)} product photos.`);
+    }
     const firstBundled = imageLimit - partImages - 1;
     const bundledCount = photos.length - partImages - firstBundled;
     try {
@@ -467,7 +489,7 @@ async function renderCar(req, res, mode) {
       throw new RequestError(400, 'Could not open one of the detail reference photos. Choose the photos again.');
     }
   }
-  const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, product, referenceSheetIndex);
+  const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, productList, referenceSheetIndex);
   if (output === 'sheet') {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
@@ -589,7 +611,12 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
       if (service.azure && response.status === 404) throw new RequestError(502, `Azure could not find the image deployment “${model}”. Check the resource and deployment names in .env.`);
       if ([401, 403].includes(response.status)) throw new RequestError(502, 'Check the studio API key and its image model access.');
       if (response.status === 429) throw new RequestError(429, 'The render limit was reached. Check the API quota or try later.');
-      if (response.status === 400) throw new RequestError(422, 'The image service declined the edit. Check the photo and configured model.');
+      if (response.status === 400) {
+        // The relay validates the edit itself (image count, sizes) and says why; pass that on.
+        const reason = service.relay ? (await response.json().catch(() => null))?.error : null;
+        if (typeof reason === 'string' && reason && reason.length <= 200) throw new RequestError(422, `The image service declined the edit: ${reason}`);
+        throw new RequestError(422, 'The image service declined the edit. Check the photo and configured model.');
+      }
       throw new RequestError(502, 'The image service is unavailable. Try again later.');
     }
     result = await response.json();
@@ -673,6 +700,54 @@ async function recognizeVehicle(req, res, mode) {
   sendJson(res, 200, result);
 }
 
+// Part classification for "Use my product": one product photo in, the body kit part it shows out
+// (or null). Same approval and relay path as vehicle recognition; the studio only uses the answer
+// to preselect a part, so the studio can always choose it by hand.
+async function recognizePart(req, res, mode) {
+  const lab = mode === 'lab';
+  const shared = lab ? sharedLabRecognition : sharedRecognition;
+  let relayKey;
+  if (shared) relayKey = await requireFoundryApproval();
+  else if (!(lab ? labDecisionConfigured : vehicleRecognitionConfigured)) {
+    throw new RequestError(503, 'Configure a decision model in .env and restart to identify the part from a photo.');
+  }
+  const form = await readForm(req, MAX_PHOTO_BYTES + 16 * 1024, 'The product photo exceeds 8 MB.', 'Send a product photo to identify.');
+  const photos = form.getAll('photo');
+  if (photos.length !== 1 || !(photos[0] instanceof File) || !PHOTO_TYPES.includes(photos[0].type) || !photos[0].size) {
+    throw new RequestError(400, 'Choose one JPEG, PNG or WebP product photo.');
+  }
+  if (photos[0].size > MAX_PHOTO_BYTES) throw new RequestError(413, 'The product photo exceeds 8 MB.');
+  const defaultModel = shared ? sharedDecision : lab ? labDecisionModel : vehicleRecognitionModel;
+  const model = lab && form.has('decision-model') ? form.get('decision-model') : defaultModel;
+  const availableModels = shared ? sharedDecisionIds : decisionLabCatalog().filter(({ available }) => available).map(({ id }) => id);
+  if (model !== defaultModel && !availableModels.includes(model)) {
+    throw new RequestError(400, 'Choose an available decision model in the lab.');
+  }
+  const stats = { model, calls: 0, milliseconds: 0, cost: 0 };
+  const onDecision = lab ? (response, milliseconds) => {
+    const cost = decisionListCost(model, response);
+    stats.calls += 1;
+    stats.milliseconds += milliseconds;
+    stats.cost = stats.cost === null || cost === null ? null : stats.cost + cost;
+  } : undefined;
+  let result;
+  try {
+    const service = shared
+      ? { relay: true, key: relayKey, protocol: model === sharedDecision ? 'microsoft' : 'luna', deployment: model, url: `${foundryRelay}/api/decision` }
+      : undefined;
+    result = await identifyPart({ file: photos[0], model, service, onDecision });
+  } catch (error) {
+    if (lab && error.status) {
+      sendJson(res, error.status, { error: error.message, decisionLab: stats });
+      return;
+    }
+    if (error.status) throw new RequestError(error.status, error.message);
+    throw error;
+  }
+  if (lab) result.decisionLab = stats;
+  sendJson(res, 200, result);
+}
+
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -722,6 +797,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (pathname === '/api/identify-vehicle' || pathname === '/api/local/identify-vehicle' || (devModelsEnabled && pathname === '/api/dev/identify-vehicle'))) {
       assertSameOrigin(req);
       await recognizeVehicle(req, res, mode);
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/api/identify-part' || (devModelsEnabled && pathname === '/api/dev/identify-part'))) {
+      assertSameOrigin(req);
+      await recognizePart(req, res, mode);
       return;
     }
     if (req.method === 'GET' && pathname === '/api/status') {

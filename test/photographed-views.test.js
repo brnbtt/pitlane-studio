@@ -230,10 +230,64 @@ test('a product photo goes last, takes its part\'s place in the list, and needs 
   // A product alone is a change, but it contradicts a catalog choice for the same part.
   assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { paint: 'original', wheels: 'mesh', 'product-part': 'wheels' })),
     '400 Your product replaces the wheel design. Set it to Original.');
-  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { 'product-part': 'hood' })),
+  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { 'product-part': 'paint' })),
     '400 Choose which part your product replaces.');
   assert.equal(await failure(await render([['photo', 'red'], ['product', 'green'], ['design', 'gray']], 'preview', [], { wheels: 'mesh', 'product-part': 'spoiler' })),
     '400 Send either a wheel design drawing or a product image, not both.');
+});
+
+test('body kit takes one product photo per part, each named by its image position', async () => {
+  const kitForm = async (parts, fields = {}) => {
+    const form = buildForm('preview', { paint: 'original', body: 'sedan', ...fields });
+    form.append('photo', new Blob([await png('red')], { type: 'image/png' }), 'car.png');
+    for (const [part, color] of parts) {
+      form.append('product', new Blob([await png(color)], { type: 'image/png' }), `${part}.png`);
+      form.append('product-part', part);
+    }
+    return form;
+  };
+  const sent = once(server, 'message');
+  const response = await fetch(url, { method: 'POST', body: await kitForm([['spoiler', 'green'], ['front', 'blue'], ['exhaust', 'gray']]) });
+  assert.equal(response.status, 200);
+  const [edit] = await sent;
+  assert.deepEqual(edit.images.map(({ color }) => color), ['ff0000', '008000', '0000ff', '808080'], 'the products follow the photo in the order sent');
+  const lines = edit.prompt.match(/^\d+\. .*$/gm);
+  assert.ok(lines.some((line) => line.includes('The third-to-last image is a product photo of the exact rear spoiler')), 'the spoiler is named third from the end');
+  assert.ok(lines.some((line) => line.includes('The second-to-last image is a product photo of the exact front lip or splitter')), 'the splitter is named second from the end');
+  // A rear-only part stays out of the numbered list, like its catalog options.
+  assert.ok(!lines.some((line) => line.includes('exhaust tips')));
+  assert.match(edit.prompt, /^- The last image is a product photo of the exact exhaust tips/m);
+  assert.ok(!edit.prompt.includes('{{product_image}}'));
+
+  // Two products, last and second-to-last.
+  const pair = once(server, 'message');
+  assert.equal((await fetch(url, { method: 'POST', body: await kitForm([['skirts', 'green'], ['hood', 'blue']]) })).status, 200);
+  const [{ prompt }] = await pair;
+  assert.match(prompt, /^\d+\. The second-to-last image is a product photo of the exact side skirts/m);
+  assert.match(prompt, /^\d+\. The last image is a product photo of the exact hood/m);
+
+  // One photo per part, and each product needs its part on Original.
+  assert.equal(await failure(await fetch(url, { method: 'POST', body: await kitForm([['spoiler', 'green'], ['spoiler', 'blue']]) })),
+    '400 Send only one photo for the rear spoiler.');
+  assert.equal(await failure(await fetch(url, { method: 'POST', body: await kitForm([['spoiler', 'green'], ['front', 'blue']], { front: 'lip' }) })),
+    '400 Your product replaces the front splitter. Set it to Original.');
+  const unpaired = await kitForm([['spoiler', 'green']]);
+  unpaired.append('product', new Blob([await png('blue')], { type: 'image/png' }), 'extra.png');
+  assert.equal(await failure(await fetch(url, { method: 'POST', body: unpaired })), '400 Choose which part each product replaces.');
+});
+
+test('a product photo is classified through the identify-part route', async () => {
+  const form = new FormData();
+  form.set('photo', new Blob([await png('green')], { type: 'image/png' }), 'spoiler.png');
+  // The stand-in reports the decision call; read it here so later tests get their own messages.
+  const decided = once(server, 'message');
+  const response = await fetch(new URL('/api/identify-part', url), { method: 'POST', body: form });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { part: 'spoiler', confidence: 0.91 });
+  const [{ decision }] = await decided;
+  assert.deepEqual(Object.keys(decision.state), ['market', 'photos']);
+  const empty = await fetch(new URL('/api/identify-part', url), { method: 'POST', body: new FormData() });
+  assert.equal(await failure(empty), '400 Choose one JPEG, PNG or WebP product photo.');
 });
 
 test('eight car photos and a product fit in one five-input edit without adding detail-only views', async () => {
