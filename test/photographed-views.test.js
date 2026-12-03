@@ -143,7 +143,7 @@ test('a build with several new parts sends each part’s wording once', async ()
   // A sedan, so the wing has one wording (an unknown body style sends trunk and tailgate wording).
   const parts = { body: 'sedan', paint: 'original', rim: 'bronze', calipers: 'red', spoiler: 'wing', tint: 'dark', camber: 'aggressive' };
   const { edit: { prompt } } = await captureRender([['photo', 'red']], 'preview', [], parts);
-  for (const phrase of ['satin bronze', 'gloss red', 'GT wing', 'deep limousine film', 'about 4 degrees']) {
+  for (const phrase of ['satin bronze', 'gloss red', 'carbon-fiber GT wing', 'deep limousine film', 'about 4 degrees']) {
     assert.equal(prompt.split(phrase).length - 1, 1, `expected “${phrase}” once`);
   }
   assert.ok(!prompt.includes('Repaint the car in'), 'unselected parts stay out of the prompt');
@@ -151,6 +151,29 @@ test('a build with several new parts sends each part’s wording once', async ()
   assert.deepEqual(prompt.match(/^\d+\. /gm), ['1. ', '2. ', '3. ', '4. ', '5. ']);
   assert.ok(prompt.trimEnd().endsWith('beyond the panels requested to show it.'), 'the checklist closes the prompt');
   assert.ok(!/silver unless|unless a wheel finish/.test(prompt), 'no change depends on another being selected');
+});
+
+test('a build summary opens the prompt and is checked again before the checklist', async () => {
+  const parts = { body: 'sedan', paint: 'black', wheels: 'ten-spoke', rim: 'black', spoiler: 'wing', 'spoiler-black': 'on', exhaust: 'quad' };
+  const { edit: { prompt } } = await captureRender([['photo', 'red']], 'preview', [], parts);
+  const summary = [
+    '- Body color: charcoal black (#303238)',
+    '- Window tint: keep exactly the photographed shade on every window',
+    '- Wheel design: Ten-spoke',
+    '- Wheel finish: Gloss black (#1f2124)',
+    '- Rear spoiler: GT wing, gloss black',
+    '- Exhaust tips: Quad round, at the rear bumper only, wherever the rear bumper is visible'
+  ].join('\n');
+  assert.ok(prompt.startsWith('You are editing photographs of one car to show a custom build.'), 'the summary opens the prompt');
+  assert.equal(prompt.split(summary).length - 1, 2, 'the summary is sent at the start and in the final check');
+  assert.ok(prompt.indexOf('compare the image with the build one line at a time') < prompt.indexOf('Before finishing, check that nothing of the original surroundings'));
+  const kept = prompt.match(/^Kept exactly as photographed: (.*)\.$/m)[1].split(', ');
+  assert.ok(kept.includes('Wheel size') && kept.includes('Rear diffuser') && kept.includes('Paint finish'));
+  assert.ok(!kept.includes('Body color') && !kept.includes('Window tint') && !kept.includes('Rear spoiler'));
+
+  // A product is named by its image position in the summary too.
+  const { edit: product } = await captureRender([['photo', 'red'], ['product', 'green']], 'preview', [], { paint: 'original', 'product-part': 'hood' });
+  assert.ok(product.prompt.includes("- Hood: the client's product shown in the last image"));
 });
 
 test('a wheel design and its size travel as one instruction, and the original size is stated explicitly', async () => {

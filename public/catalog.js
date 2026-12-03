@@ -59,7 +59,8 @@ export const groups = [
   { id: 'stance', label: 'Stance' }
 ];
 
-// `tab` is the short menu label; `label` names the part in the summary and errors.
+// `tab` is the short menu label; `label` names the part in the summary and errors. `brief`
+// replaces an option's label in the image prompt's build summary where the menu name is ambiguous.
 // `swatches` categories show each option's hex as a color dot. `rearOnly` parts only render
 // when a photo shows the back of the car; the design bay warns about them.
 export const categories = [
@@ -67,12 +68,12 @@ export const categories = [
     id: 'paint', group: 'body', tab: 'Color', label: 'Body color', swatches: true,
     options: [
       { id: 'original', label: 'Original' },
-      { id: 'red', label: 'Rosso', hex: '#c93735' },
-      { id: 'orange', label: 'Papaya', hex: '#f07930' },
-      { id: 'green', label: 'Alpine', hex: '#366854' },
-      { id: 'blue', label: 'Cobalt', hex: '#366ac6' },
-      { id: 'silver', label: 'Silver', hex: '#bdc4cb' },
-      { id: 'black', label: 'Carbon', hex: '#303238' }
+      { id: 'red', label: 'Rosso', brief: 'deep racing red', hex: '#c93735' },
+      { id: 'orange', label: 'Papaya', brief: 'papaya orange', hex: '#f07930' },
+      { id: 'green', label: 'Alpine', brief: 'alpine green', hex: '#366854' },
+      { id: 'blue', label: 'Cobalt', brief: 'cobalt blue', hex: '#366ac6' },
+      { id: 'silver', label: 'Silver', brief: 'light silver', hex: '#bdc4cb' },
+      { id: 'black', label: 'Carbon', brief: 'charcoal black', hex: '#303238' }
     ]
   },
   {

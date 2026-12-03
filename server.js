@@ -228,6 +228,11 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   // shows the rear, a required part gets placed somewhere visible, such as a front fog light.
   const edits = [];
   const rearEdits = [];
+  // The build summary restates the whole build in a few short lines at the start and the end of the
+  // prompt: one line per changed part, and the parts kept as photographed, so none is forgotten,
+  // swapped for a similar option or moved to another place on the car.
+  const summary = [];
+  const unchanged = [];
   const style = catalog.BODY_STYLES.find(({ id }) => id === (form.get('body') || 'auto'));
   for (const category of catalog.categories) {
     const option = category.options.find(({ id }) => id === form.get(category.id));
@@ -243,7 +248,20 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
       (category.rearOnly ? rearEdits : edits).push(`product.${product.part.id}`);
     }
     if (option.id !== 'original') (category.rearOnly ? rearEdits : edits).push(`${category.id}.${option.id}`);
-    if (category.toggle && form.get(`${category.id}-${category.toggle.id}`) === 'on') edits.push(`${category.id}.${category.toggle.id}`);
+    const toggled = category.toggle && form.get(`${category.id}-${category.toggle.id}`) === 'on';
+    if (toggled) edits.push(`${category.id}.${category.toggle.id}`);
+    const picks = [];
+    if (product) picks.push(`the client's product shown in ${FROM_END[product.fromEnd].replace(/^The/, 'the')}`);
+    if (option.id !== 'original') picks.push(`${option.brief ?? option.label}${option.hex ? ` (${option.hex})` : ''}`);
+    if (toggled) picks.push(category.toggle.label.toLowerCase());
+    if (picks.length) {
+      const where = category.rearOnly ? ', at the rear bumper only, wherever the rear bumper is visible' : '';
+      summary.push(`- ${category.label}: ${picks.join(', ')}${where}`);
+    } else if (category.id === 'tint') {
+      summary.push(`- ${category.label}: keep exactly the photographed shade on every window`);
+    } else {
+      unchanged.push(category.label);
+    }
   }
   if (!edits.length && !rearEdits.length) throw new RequestError(400, 'Choose at least one change to render.');
   if (hasDesignDrawing && !edits.some((heading) => heading.startsWith('wheels.'))) {
@@ -272,6 +290,9 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     return body.replaceAll('{{view_count}}', String(viewCount)).replaceAll('{{change_count}}', String(changeCount))
       .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle)
       .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex))
+      .replaceAll('{{build_summary}}', summary.join('\n'))
+      .replaceAll('{{build_unchanged}}', unchanged.length
+        ? `Kept exactly as photographed: ${unchanged.join(', ')}.` : 'Every part of the car changes as listed.')
       .replaceAll('{{product_image}}', productImages.get(heading) ?? 'The last image');
   };
   // Numbered changes are easier for the model to apply and check one by one than a run of paragraphs.
@@ -297,7 +318,8 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     ? [`${text('Rear-only changes')}\n${rearEdits.map((heading) => `- ${text(heading)}`).join('\n')}`]
     : [];
   const detailSheet = referenceSheetIndex ? [text('Detail sheet')] : [];
-  return [text('Shared'), text(layout), ...detailSheet, ...required, ...rearOnly, text('Checklist')].join('\n\n');
+  return [text('Build summary'), text('Shared'), text(layout), ...detailSheet, ...required, ...rearOnly,
+    text('Build check'), text('Checklist')].join('\n\n');
 }
 
 async function frameFinalPng(bytes) {
