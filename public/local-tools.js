@@ -1,27 +1,28 @@
 // Dev tools, loaded only by /dev.html; the normal design bay at / never loads this file.
-// - a floating DEV panel (bottom left): apply the fixed test build or a saved one, save the
-//   current build under a name, delete a saved one (saved builds live in this browser's localStorage);
+// - a DEV pill in the top bar: one button applies the fixed test build below, and Models opens
+//   the Model lab when the server allows it;
 // - "Copy log": copies one image with the original, the preview and the final (when made) and the
 //   build written out, ready to paste into a chat (image only, so the chat keeps the picture).
 import { BODY_STYLES, categories } from './catalog.js';
 
+// The fixed build behind the Apply test build button: a track-day kit on a gloss Cobalt car.
 const TEST_BUILD = {
+  paint: 'blue',
   finish: 'gloss',
-  livery: 'roof',
   tint: 'dark',
   wheels: 'ten-spoke',
   rim: 'white',
+  size: 'plus1',
   front: 'lip',
   skirts: 'skirts',
   diffuser: 'street',
-  spoiler: 'lip',
   exhaust: 'dual',
-  stance: 'street'
+  stance: 'track'
 };
 
 const byId = (id) => document.getElementById(id);
-const STORE_KEY = 'pitlane-dev-builds';
-const TEST_ID = '__test__';
+// What the server said each render cost, keyed by view, for the DEV line and the Copy log.
+const lastRuns = new Map();
 
 function applyBuild(build, name) {
   const options = byId('options');
@@ -41,83 +42,63 @@ function applyBuild(build, name) {
   options.querySelector('input[type=radio]:checked').dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-// ---- Saved builds (localStorage, this browser only) ------------------------------------
-
-function savedBuilds() {
-  try {
-    return JSON.parse(localStorage.getItem(STORE_KEY)) ?? {};
-  } catch {
-    return {};
-  }
-}
-
-const storeBuilds = (builds) => localStorage.setItem(STORE_KEY, JSON.stringify(builds));
-
-function currentBuild() {
-  const form = byId('build');
-  const build = {};
-  for (const { id } of categories) {
-    const value = form.elements[id]?.value;
-    if (value && value !== 'original') build[id] = value;
-  }
-  for (const box of form.querySelectorAll('#options input[type=checkbox]:checked')) build[box.name] = box.value;
-  return build;
-}
-
-function fillPicker(select, selected) {
-  const builds = savedBuilds();
-  select.replaceChildren(new Option('Test build', TEST_ID));
-  for (const name of Object.keys(builds).sort((a, b) => a.localeCompare(b))) select.add(new Option(name, name));
-  select.value = selected && (selected === TEST_ID || builds[selected]) ? selected : TEST_ID;
-  byId('dev-delete').disabled = select.value === TEST_ID;
+// The DEV pill: a small control in the top bar, themed with the studio tokens. Styles live here so
+// the dev page stays one file and the main page never carries them.
+function ensureDevStyles() {
+  if (byId('dev-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'dev-styles';
+  style.textContent = `
+    .dev-panel {
+      display: flex; align-items: center; gap: .3rem; flex: none;
+      padding: .2rem .25rem .2rem .2rem;
+      border: 1px solid var(--line); border-radius: 999px;
+      background: var(--card);
+      color: var(--ink); font-size: .8125rem; white-space: nowrap;
+    }
+    /* A branded tag, not muted text: solid lime, dark ink, the studio's three-slash mark. */
+    .dev-chip {
+      display: inline-flex; align-items: center; gap: .3rem;
+      height: 24px; padding: 0 .55rem 0 .45rem; border-radius: 999px;
+      background: var(--accent); color: var(--on-accent);
+      font-family: var(--display, inherit); font-size: .75rem; font-weight: 800; font-style: italic;
+      letter-spacing: .04em; line-height: 1; text-transform: uppercase;
+    }
+    .dev-chip svg { width: 15px; height: 9px; fill: currentColor; }
+    .dev-sep { width: 1px; height: 16px; margin: 0 .1rem; background: var(--line); }
+    .dev-action {
+      min-height: 28px; padding: .2rem .6rem; border: 0; border-radius: 999px;
+      background: none; color: var(--ink); font: inherit; font-size: .8125rem; font-weight: 550; cursor: pointer;
+    }
+    .dev-action:hover { background: var(--surface); }
+    .dev-action[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
+    /* The top bar has no room left at this width: hide the pill (and its lab) instead of overflowing. */
+    @media (max-width: 1280px) {
+      .dev-panel, #model-lab { display: none !important; }
+    }
+  `;
+  document.head.append(style);
 }
 
 function addDevPanel() {
   if (byId('dev-panel')) return;
+  ensureDevStyles();
   const panel = document.createElement('aside');
   panel.id = 'dev-panel';
+  panel.className = 'dev-panel';
   panel.setAttribute('aria-label', 'Local dev tools');
-  panel.style.cssText = [
-    'position:fixed', 'left:64px', 'bottom:12px', 'z-index:1000', 'display:flex', 'align-items:center', 'gap:.6rem',
-    'padding:.5rem .75rem', 'border:1px dashed var(--line-strong)', 'border-radius:10px',
-    'background:var(--card)', 'color:var(--ink)', 'font-size:.8rem', 'box-shadow:0 2px 10px #0002'
-  ].join(';');
   panel.innerHTML = `
-    <strong style="color:var(--accent-text);letter-spacing:.05em">DEV</strong>
-    <select id="dev-builds" aria-label="Build" style="font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.2rem .3rem;max-width:14rem"></select>
-    <button type="button" class="text-button" id="dev-apply">Apply</button>
-    <button type="button" class="text-button" id="dev-save">Save build</button>
-    <button type="button" class="text-button" id="dev-delete">Delete</button>`;
-  document.body.append(panel);
-  const select = byId('dev-builds');
-  fillPicker(select);
-  select.addEventListener('change', () => { byId('dev-delete').disabled = select.value === TEST_ID; });
-  byId('dev-apply').addEventListener('click', () => {
-    if (select.value === TEST_ID) applyBuild(TEST_BUILD, 'Test build');
-    else applyBuild(savedBuilds()[select.value] ?? {}, select.value);
-  });
-  byId('dev-save').addEventListener('click', () => {
-    const build = currentBuild();
-    if (!Object.keys(build).length) {
-      alert('Choose at least one part before saving.');
-      return;
-    }
-    const name = prompt('Name for this build:', select.value === TEST_ID ? '' : select.value)?.trim();
-    if (!name) return;
-    const builds = savedBuilds();
-    if (builds[name] && !confirm(`Replace the saved build "${name}"?`)) return;
-    builds[name] = build;
-    storeBuilds(builds);
-    fillPicker(select, name);
-  });
-  byId('dev-delete').addEventListener('click', () => {
-    const name = select.value;
-    if (name === TEST_ID || !confirm(`Delete the saved build "${name}"?`)) return;
-    const builds = savedBuilds();
-    delete builds[name];
-    storeBuilds(builds);
-    fillPicker(select);
-  });
+    <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg>DEV</span>
+    <span class="dev-sep" aria-hidden="true"></span>
+    <button type="button" class="dev-action" id="dev-test-build" title="Replace the current build with the fixed test build">Apply test build</button>
+    <button type="button" class="dev-action" id="dev-models" aria-expanded="false" aria-controls="model-lab" hidden>Models</button>`;
+  // In the top bar, between the history buttons and the engine controls: out of the way of the
+  // build sheet and the render buttons.
+  const topbar = document.querySelector('.topbar');
+  const end = topbar?.querySelector('.topbar-end');
+  if (topbar) topbar.insertBefore(panel, end);
+  else document.body.append(panel);
+  byId('dev-test-build').addEventListener('click', () => applyBuild(TEST_BUILD, 'Test build'));
 }
 
 // ---- Model lab -------------------------------------------------------------------------
@@ -129,9 +110,12 @@ const labChanged = () => byId('build').dispatchEvent(new Event('model-lab-change
 let loadingLab = false;
 
 function showModelLab(lab) {
-  lab.hidden = !labAllowed();
-  lab.querySelector('#lab-image-model').disabled = lab.hidden;
-  lab.querySelector('#lab-decision-model').disabled = lab.hidden || !labRecognition();
+  const allowed = labAllowed();
+  const toggle = byId('dev-models');
+  if (toggle) toggle.hidden = !allowed;
+  if (!allowed) lab.hidden = true;
+  lab.querySelector('#lab-image-model').disabled = !allowed;
+  lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
   lab.dispatchEvent(new Event('recognition-state-change'));
   labChanged();
 }
@@ -151,105 +135,76 @@ async function syncModelLab() {
 }
 
 function imagePrice({ family, price, generationOnly }) {
-  if (price.flat) return `${usd(price.flat, 2)} per ${generationOnly ? 'generation' : 'edit'}`;
-  if (price.first) return `~${usd(price.first + price.ref, 3)} · 1 MP out + one 1 MP photo`;
+  if (price.flat) return `$${price.flat.toFixed(2)} ${generationOnly ? 'per generation' : 'per edit'}`;
+  if (price.first) return `~$${(price.first + price.ref).toFixed(3)} · 1 MP out + one 1 MP photo`;
   const quality = family === 'gpt' ? 'low, ' : '';
-  return `~${usd(price.squareOutput)} · ${quality}1024² output only`;
+  return `~$${price.squareOutput.toFixed(4)} · ${quality}1024² output only`;
 }
 
 async function addModelLab() {
   const response = await fetch('/api/dev/models');
   if (!response.ok) return;
   const config = await response.json();
-  const lab = document.createElement('details');
+  const lab = document.createElement('div');
   lab.id = 'model-lab';
-  lab.open = true;
-  lab.style.cssText = 'border:1px dashed var(--line-strong);border-radius:8px;padding:.65rem;display:grid;min-width:0';
+  lab.hidden = true;
+  lab.setAttribute('role', 'dialog');
+  lab.setAttribute('aria-label', 'Model lab');
+  lab.style.cssText = [
+    'position:fixed', 'left:12px', 'top:64px', 'z-index:1001', 'width:320px', 'max-width:calc(100vw - 2rem)',
+    'display:grid', 'gap:.45rem', 'padding:.7rem',
+    'border:1px solid var(--line-strong)', 'border-radius:8px',
+    'background:var(--card)', 'box-shadow:var(--shadow)'
+  ].join(';');
   lab.innerHTML = `
-    <summary class="micro" style="cursor:pointer">Model lab · Foundry</summary>
-    <div style="display:grid;gap:.45rem;margin-top:.5rem">
-      <label for="lab-image-model">Image model</label>
-      <select id="lab-image-model" style="width:100%;min-width:0" aria-describedby="lab-image-info"></select>
-      <p class="help" id="lab-image-info"></p>
-      <p class="help" id="lab-preview-run" aria-live="polite" hidden></p>
-      <p class="help" id="lab-final-run" aria-live="polite" hidden></p>
-      <label for="lab-decision-model">Vehicle decision model</label>
-      <select id="lab-decision-model" style="width:100%;min-width:0" aria-describedby="lab-decision-info"></select>
-      <p class="help" id="lab-decision-info"></p>
-      <p class="help" id="lab-decision-run" aria-live="polite" hidden></p>
-    </div>`;
+    <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
+    <select id="lab-image-model" aria-label="Image model" style="width:100%;min-width:0"></select>
+    <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
+    <p class="help" id="lab-decision-run" aria-live="polite" hidden></p>
+    <p class="help" id="lab-image-cost" aria-live="polite" hidden></p>`;
+  document.body.append(lab);
+  const toggle = byId('dev-models');
+  toggle?.addEventListener('click', () => {
+    lab.hidden = !lab.hidden;
+    if (!lab.hidden) {
+      // Open right under the Models button, wherever it sits in the top bar.
+      const rect = toggle.getBoundingClientRect();
+      lab.style.left = `${Math.max(8, Math.round(rect.left))}px`;
+      lab.style.top = `${Math.round(rect.bottom + 8)}px`;
+    }
+    toggle.setAttribute('aria-expanded', String(!lab.hidden));
+  });
   const node = (id) => lab.querySelector(`#${id}`);
   const image = node('lab-image-model');
-  image.add(new Option('Studio defaults (preview / final)', ''));
+  image.add(new Option('Studio defaults', ''));
   for (const model of config.models) {
     const option = new Option(`${model.id} · ${imagePrice(model)}${model.available ? '' : ' · unavailable'}`, model.id);
     option.disabled = !model.available;
     option.dataset.family = model.family;
     image.add(option);
   }
-  const showImagePrice = () => {
-    const model = config.models.find(({ id }) => id === image.value);
-    if (model) {
-      const { family, price } = model;
-      const rate = price.squareOutput ? ` USD / 1M tokens: ${usd(price.text, 2)} text in, ${usd(price.image, 2)} image in, ${usd(price.output, 2)} image out.` : '';
-      const quality = family === 'gpt' ? ` Render quality: ${config.imageQuality}.` : '';
-      node('lab-image-info').textContent = `${model.note}${rate}${quality}`;
-      return;
-    }
-    const summary = (id) => {
-      const entry = config.models.find((candidate) => candidate.id === id);
-      return entry ? `${id} (${imagePrice(entry)})` : id;
-    };
-    node('lab-image-info').textContent = `Preview: ${summary(config.previewModel)}. Final: ${summary(config.finalModel)}.`;
-  };
-  image.addEventListener('change', () => {
-    showImagePrice();
-    labChanged();
-  });
-  showImagePrice();
-
+  image.addEventListener('change', labChanged);
   const decision = node('lab-decision-model');
-  decision.add(new Option(`Lab default (${config.decisionModel})`, ''));
+  decision.add(new Option('Lab default', ''));
   for (const model of config.decisionModels) {
     const availability = model.available ? '' : model.provider === 'OpenCode Go' ? ' · requires a Go key' : ' · not configured';
     const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input${availability}`, model.id);
     option.disabled = !model.available;
     decision.add(option);
   }
-  const showDecisionPrice = () => {
-    const model = config.decisionModels.find(({ id }) => id === (decision.value || config.decisionModel));
-    const example = model ? ` ~${usd(model.input / 100, 5)} at 10K input tokens.` : '';
-    const hint = labRecognition() ? 'Use Detect from photo to rerun on the same car.'
-      : config.decisionUsesApproval ? 'This workstation needs Foundry approval for shared recognition.'
-        : 'Configure an Azure deployment or an OpenCode Go key to enable recognition.';
-    node('lab-decision-info').textContent = `${model?.note ?? ''}${example} ${hint}`.trim();
-  };
-  decision.addEventListener('change', showDecisionPrice);
-  lab.addEventListener('recognition-state-change', showDecisionPrice);
-
-  lab.addEventListener('image-run', ({ detail: { output, headers } }) => {
-    const final = output === 'sheet';
-    const line = node(final ? 'lab-final-run' : 'lab-preview-run');
-    const cost = headers.get('X-Pitlane-Cost-Usd');
-    const basis = headers.get('X-Pitlane-Cost-Basis') === 'output-only' ? ' output only' : '';
-    const label = cost === null ? 'no usage returned' : `~${usd(cost)}${basis}`;
-    line.textContent = `Last ${final ? 'final' : 'preview'}: ${decodeURIComponent(headers.get('X-Pitlane-Model'))} · ${headers.get('X-Pitlane-Seconds')} s · ${label}`;
-    line.hidden = false;
-  });
+  decision.addEventListener('change', labChanged);
   lab.addEventListener('decision-run', ({ detail: result }) => {
     const line = node('lab-decision-run');
     const stats = result.decisionLab;
     const kind = result.checkPhotos ? 'Photo check' : 'Recognition';
     const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${result.vehicle} · ${Math.round(result.confidence * 100)}% confidence`);
     const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)} s` : '';
-    const cost = stats?.calls ? (stats.cost === null ? ' · no usage returned' : ` · ~${usd(stats.cost, 6)} list cost`) : '';
-    line.textContent = `${kind}: ${stats?.model ?? decision.value} · ${outcome}${timing}${cost}`;
+    const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ~${usd(stats.cost, 6)}`) : '';
+    line.textContent = `${kind}: ${outcome}${timing}${cost}`;
     line.hidden = false;
   });
-  byId('render-state').before(lab);
   showModelLab(lab);
 }
-
 // ---- Copy log ---------------------------------------------------------------------------
 
 const viewButton = (view) => document.querySelector(`#result-tools [data-view="${view}"]`);
@@ -276,6 +231,36 @@ const RENDER_LABELS = { preview: 'PREVIEW', sheet: 'FINAL' };
 // The design bay lists the renders made with a build that has since changed.
 const earlierBuild = (view) => (byId('result-tools')?.dataset.outdated ?? '').split(' ').includes(view);
 
+// ---- Render cost -------------------------------------------------------------------------
+// The server prices each render from the model table (image-model-lab.js) and returns the result
+// in headers, so the dev page can show the real number instead of a guess. GPT models have no
+// per-image table: without token usage there is nothing to estimate and the line says so.
+const runLine = (output, run) => {
+  const model = run.model || 'model unavailable';
+  const seconds = run.seconds ? `${run.seconds} s` : '—';
+  const price = run.cost === null ? 'no usage returned'
+    : run.basis === 'local' ? 'local · no API charge'
+      : `~${usd(run.cost)}${run.basis === 'output-only' ? ' output only' : ''}`;
+  return `${RENDER_LABELS[output] ?? output.toUpperCase()} · ${model} · ${seconds} · ${price}`;
+};
+
+// The buttons show the number; the Copy log keeps it per render so two logs can be compared, and
+// the Model lab lists the image spend right under the decision line.
+document.addEventListener('image-run', ({ detail: { output, headers } }) => {
+  const run = {
+    model: decodeURIComponent(headers.get('X-Pitlane-Model') ?? ''),
+    seconds: headers.get('X-Pitlane-Seconds'),
+    cost: headers.get('X-Pitlane-Cost-Usd'),
+    basis: headers.get('X-Pitlane-Cost-Basis')
+  };
+  lastRuns.set(output, run);
+  const line = byId('lab-image-cost');
+  if (!line) return;
+  const price = run.cost === null ? 'cost n/a' : run.basis === 'local' ? 'local' : `~$${Number(run.cost).toFixed(4)}`;
+  line.textContent = `Image ${price}${run.seconds ? ` · ${run.seconds} s` : ''}`;
+  line.hidden = false;
+});
+
 function buildText(renders) {
   const form = byId('build');
   const parts = categories
@@ -300,6 +285,8 @@ function buildText(renders) {
   if (panelPlan && !panelPlan.hidden && panelPlan.textContent) lines.push(panelPlan.textContent);
   if (renders.some(earlierBuild)) lines.push('Renders marked EARLIER BUILD were made before the build below was changed.');
   lines.push('', 'Build:', ...(parts.length ? parts.map((line) => `- ${line}`) : ['- (stock)']));
+  const costs = renders.map((view) => lastRuns.get(view)).filter(Boolean);
+  if (costs.length) lines.push('', 'Cost:', ...renders.filter((view) => lastRuns.has(view)).map((view) => `- ${runLine(view, lastRuns.get(view))}`));
   return lines.join('\n');
 }
 
