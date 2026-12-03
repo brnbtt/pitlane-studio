@@ -55,7 +55,7 @@ const sharedRecognition = !vehicleRecognitionConfigured;
 const sharedLabRecognition = !labDecisionConfigured;
 const usesSharedAccess = sharedFoundry || sharedRecognition || (devModelsEnabled && sharedLabRecognition);
 const sharedPreview = 'MAI-Image-2.7-Flash';
-const sharedFinal = 'MAI-Image-2.7';
+const sharedFinal = process.env.PITLANE_SHARED_FINAL?.trim() || 'MAI-Image-2.7';
 const sharedDecision = 'Microsoft-Decision-1.1';
 const sharedDecisionIds = [sharedDecision, 'gpt-6-luna'];
 // Any file directly inside public/ with one of these extensions is served, so a new design-bay
