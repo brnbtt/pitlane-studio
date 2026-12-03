@@ -425,6 +425,11 @@ async function renderCar(req, res, mode) {
     const issue = configurationIssue(service);
     if (issue) throw new RequestError(503, issue);
   }
+  // The model lab can raise or lower the GPT quality (the model's effort) for one render; every
+  // other route keeps IMAGE_QUALITY. Other families have no quality setting and ignore it.
+  const labQuality = lab ? form.get('image-quality') : null;
+  if (labQuality && !['low', 'medium', 'high'].includes(labQuality)) throw new RequestError(400, 'Choose low, medium or high quality.');
+  const quality = labQuality || imageQuality;
   const model = local ? localImageModels[output] : service.id ?? (output === 'preview' ? previewModel : finalModel);
   const references = form.getAll('reference');
   const angles = form.getAll('angle');
@@ -536,7 +541,7 @@ async function renderCar(req, res, mode) {
   } else {
     const primaryName = multiView ? 'source-layout' : 'car';
     report({ message: 'Waiting for the image service…' });
-    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile }));
+    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality }));
   }
   report({ message: 'Preparing the finished image…' });
   let nativeSize;
@@ -558,6 +563,7 @@ async function renderCar(req, res, mode) {
     if (cost.outputOnly || local) res.setHeader('X-Pitlane-Cost-Basis', local ? 'local' : 'output-only');
   }
   res.setHeader('X-Pitlane-Model', encodeURIComponent(model));
+  if (!local && service.family === 'gpt') res.setHeader('X-Pitlane-Quality', quality);
   res.setHeader('X-Pitlane-Seconds', seconds.toFixed(1));
   report({ message: 'Render complete.' });
   res.writeHead(200, { 'Content-Type': 'image/png' });
@@ -591,7 +597,7 @@ async function photosForSharedGpt(photos) {
   return ready;
 }
 
-async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile }) {
+async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality = imageQuality }) {
   let edit;
   if (service.family === 'flux') {
     edit = await fluxEditBody(model, prompt, photos);
@@ -609,7 +615,7 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
     if (service.family === 'gpt') {
       edit.set('n', '1');
       edit.set('size', 'auto');
-      edit.set('quality', imageQuality);
+      edit.set('quality', quality);
       edit.set('output_format', 'png');
     }
   }

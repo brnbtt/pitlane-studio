@@ -685,6 +685,31 @@ test('image lab routes to the selected Foundry endpoint and quotes edit cost', a
   assert.match(standard.headers.get('x-pitlane-cost-usd'), /^\d+\.\d{5}$/);
 });
 
+test('the image lab sets the GPT quality for one render, and only the lab can', async () => {
+  const form = buildForm('sheet');
+  form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
+  form.set('image-model', 'gpt-image-2.5-flare');
+  const endpoint = new URL('/api/dev/render', url);
+  for (const [quality, expected] of [[null, 'low'], ['medium', 'medium'], ['high', 'high']]) {
+    if (quality) form.set('image-quality', quality);
+    const sent = once(server, 'message');
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    assert.equal((await sent)[0].quality, expected);
+    assert.equal(response.headers.get('x-pitlane-quality'), expected, 'the run log records the quality that ran');
+  }
+  form.set('image-quality', 'ultra');
+  assert.equal(await failure(await fetch(endpoint, { method: 'POST', body: form })), '400 Choose low, medium or high quality.');
+
+  // The studio route ignores the field and keeps IMAGE_QUALITY; MAI has no quality setting at all.
+  form.set('image-quality', 'high');
+  const sent = once(server, 'message');
+  const standard = await fetch(url, { method: 'POST', body: form });
+  assert.equal(standard.status, 200);
+  assert.equal((await sent)[0].quality, undefined);
+  assert.equal(standard.headers.get('x-pitlane-quality'), null);
+});
+
 test('GPT Image gets sixteen separate inputs and keeps the product last when the layout fills a slot', async () => {
   const form = buildForm('sheet');
   form.set('image-model', 'gpt-image-2.5-flare');

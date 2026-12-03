@@ -2004,6 +2004,8 @@ build.addEventListener('submit', async (event) => {
   const supportsWebp = model?.value ? model.dataset.family === 'gpt' : engine.acceptsWebp;
   const request = new FormData(build);
   if (model?.value) request.set('image-model', model.value);
+  const quality = lab?.querySelector('#lab-image-quality');
+  if (quality?.value && !quality.disabled) request.set('image-quality', quality.value);
   // A part locked by the client's product is disabled, and FormData skips disabled inputs: send
   // every category's checked value explicitly.
   for (const category of categories) request.set(category.id, build.elements[category.id].value);

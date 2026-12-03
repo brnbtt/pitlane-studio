@@ -116,6 +116,7 @@ function showModelLab(lab) {
   if (!allowed) lab.hidden = true;
   lab.querySelector('#lab-image-model').disabled = !allowed;
   lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
+  lab.dispatchEvent(new Event('lab-access-change'));
   lab.dispatchEvent(new Event('recognition-state-change'));
   labChanged();
 }
@@ -159,6 +160,7 @@ async function addModelLab() {
   lab.innerHTML = `
     <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
     <select id="lab-image-model" aria-label="Image model" style="width:100%;min-width:0"></select>
+    <select id="lab-image-quality" aria-label="GPT image quality" style="width:100%;min-width:0"></select>
     <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
     <p class="help" id="lab-decision-run" aria-live="polite" hidden></p>
     <p class="help" id="lab-image-cost" aria-live="polite" hidden></p>`;
@@ -183,7 +185,20 @@ async function addModelLab() {
     option.dataset.family = model.family;
     image.add(option);
   }
-  image.addEventListener('change', labChanged);
+  // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI
+  // and FLUX have no such setting, so the picker is off while one of them is chosen.
+  const quality = node('lab-image-quality');
+  quality.add(new Option(`GPT quality · studio default (${config.imageQuality})`, ''));
+  for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
+    quality.add(new Option(`GPT quality · ${value} · ${note}`, value));
+  }
+  const syncQuality = () => {
+    const family = image.selectedOptions[0]?.dataset.family;
+    quality.disabled = !labAllowed() || Boolean(family && family !== 'gpt');
+  };
+  image.addEventListener('change', () => { syncQuality(); labChanged(); });
+  quality.addEventListener('change', labChanged);
+  lab.addEventListener('lab-access-change', syncQuality);
   const decision = node('lab-decision-model');
   decision.add(new Option('Lab default', ''));
   for (const model of config.decisionModels) {
@@ -236,7 +251,7 @@ const earlierBuild = (view) => (byId('result-tools')?.dataset.outdated ?? '').sp
 // in headers, so the dev page can show the real number instead of a guess. GPT models have no
 // per-image table: without token usage there is nothing to estimate and the line says so.
 const runLine = (output, run) => {
-  const model = run.model || 'model unavailable';
+  const model = `${run.model || 'model unavailable'}${run.quality ? ` (${run.quality})` : ''}`;
   const seconds = run.seconds ? `${run.seconds} s` : '—';
   const price = run.cost === null ? 'no usage returned'
     : run.basis === 'local' ? 'local · no API charge'
@@ -251,13 +266,14 @@ document.addEventListener('image-run', ({ detail: { output, headers } }) => {
     model: decodeURIComponent(headers.get('X-Pitlane-Model') ?? ''),
     seconds: headers.get('X-Pitlane-Seconds'),
     cost: headers.get('X-Pitlane-Cost-Usd'),
-    basis: headers.get('X-Pitlane-Cost-Basis')
+    basis: headers.get('X-Pitlane-Cost-Basis'),
+    quality: headers.get('X-Pitlane-Quality')
   };
   lastRuns.set(output, run);
   const line = byId('lab-image-cost');
   if (!line) return;
   const price = run.cost === null ? 'cost n/a' : run.basis === 'local' ? 'local' : `~$${Number(run.cost).toFixed(4)}`;
-  line.textContent = `Image ${price}${run.seconds ? ` · ${run.seconds} s` : ''}`;
+  line.textContent = `Image ${price}${run.quality ? ` · ${run.quality}` : ''}${run.seconds ? ` · ${run.seconds} s` : ''}`;
   line.hidden = false;
 });
 

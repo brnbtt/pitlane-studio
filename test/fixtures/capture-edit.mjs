@@ -78,7 +78,7 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     const center = await image.extract({ left: Math.floor(width / 2), top: Math.floor(height / 2), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     return { color: center.toString('hex'), width, height };
   }));
-  process.send({ images, prompt: edit.prompt, model: edit.model, hostname, pathname });
+  process.send({ images, prompt: edit.prompt, model: edit.model, quality: edit.quality, hostname, pathname });
   const usage = hostname === 'gpt-fixture.openai.azure.com'
     ? { input_tokens_details: { text_tokens: 100, image_tokens: 1000 }, output_tokens: 200 }
     : undefined;
