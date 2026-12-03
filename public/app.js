@@ -1,9 +1,9 @@
 import { bodyKitIcons } from './body-kit-art.js';
 import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
-import { buildViewPlan, finalModes, layoutCells, studioViewPlan } from './views.js';
+import { buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
-import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
+import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
 const shortName = (name, max = 26) => {
@@ -969,7 +969,7 @@ function selectPhotos() {
     size.textContent = ` · ${photoDetails.get(photo).size}`;
     detail.replaceChildren(name, size);
   } else {
-    detail.textContent = photos.length > 1 ? 'Pick the main view' : 'Up to 4 photos of the same car · JPG, PNG or WebP, 8 MB.';
+    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car · JPG, PNG or WebP, 8 MB.`;
   }
   // Loading is the first step; once photos are in, replacing the set is a quiet link.
   byId('load-label').hidden = !photos.length;
@@ -1100,7 +1100,9 @@ function sourcePanels(plan = viewPlan()) {
 }
 
 function showSourcePanels(panels) {
-  sourceViews.dataset.rows = Math.ceil(panels.length / 2);
+  const columns = Math.max(2, layoutColumns(panels.length));
+  sourceViews.dataset.rows = Math.ceil(panels.length / columns);
+  sourceViews.style.setProperty('--source-columns', columns * 2);
   sourceViews.classList.toggle('three-photos', panels.length === 3);
   sourceViews.replaceChildren(...panels.map(({ angle, file }, index) => {
     const card = document.createElement('figure');
@@ -1245,7 +1247,7 @@ async function loadPhotos(event) {
   updateControls();
   let loaded = false;
   try {
-    // Load photos replaces the set; Add photo appends to it. Either way the car has at most four.
+    // Load photos replaces the set; Add photo appends to it.
     const adding = !replaced;
     const limit = 1 + MAX_REFERENCE_PHOTOS;
     if ((adding ? photos.length : 0) + files.length > limit) {
@@ -1388,7 +1390,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   try {
     const request = new FormData();
     request.set('photo', target);
-    for (const reference of references) request.append('photo', reference);
+    for (const reference of references.slice(0, MAX_DECISION_PHOTOS - 1)) request.append('photo', reference);
     if (checkPhotos) request.set('check', 'photos');
     if (model) request.set('decision-model', model);
     const response = await fetch(endpoint, { method: 'POST', body: request });
@@ -1852,11 +1854,8 @@ build.addEventListener('submit', async (event) => {
       request.append(angles.includes(reference) ? 'angle' : 'reference', await imageForEdit(reference, supportsWebp));
     }
     const imageCount = (layout ? 1 : 0) + 1 + references.length;
-    // The client's product photo goes last; it needs room within the service's image limit.
+    // The server reserves a slot for the client's product and bundles excess car references.
     if (product) {
-      if (imageCount >= MAX_EDIT_IMAGES) {
-        throw new Error(`The image service takes ${MAX_EDIT_IMAGES} images per edit: with your product, a final uses at most ${MAX_EDIT_IMAGES - 2} photos. Remove a photo or render a preview.`);
-      }
       request.set('product', await imageForEdit(product.file, supportsWebp));
       request.set('product-part', product.part);
     } else if (imageCount < MAX_EDIT_IMAGES) {

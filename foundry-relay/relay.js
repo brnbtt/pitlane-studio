@@ -68,6 +68,9 @@ export function relayHandlers(store, foundry) {
         return { jsonBody: await store.list(cursor) };
       }
       const data = await readJson(request, 1024);
+      if (data?.action === 'limits' && objectWith(data, ['action', 'requestId', 'renderLimit', 'decisionLimit'])) {
+        return { jsonBody: await store.setLimits(data.requestId, data.renderLimit, data.decisionLimit) };
+      }
       if (!objectWith(data, ['requestId', 'action'])) throw new HttpError(400, 'Send a request ID and action.');
       return { jsonBody: await store.changeState(data.requestId, data.action) };
     })

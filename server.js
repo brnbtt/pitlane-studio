@@ -3,7 +3,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 // Upload limits and the final frame are read once at startup; changing them needs a restart.
-import { FINAL_FRAME, MAX_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
+import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
+import { layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
 import { identifyVehicle } from './vehicle.js';
@@ -117,7 +118,7 @@ function assertSameOrigin(req) {
   }
 }
 
-async function readForm(req, limit = (2 + MAX_REFERENCE_PHOTOS) * MAX_PHOTO_BYTES + 16 * 1024, tooLarge = 'The upload exceeds the limit for the source photos and their layout.', wrongType = 'Send a car photo with the build sheet.') {
+async function readForm(req, limit = (3 + MAX_REFERENCE_PHOTOS) * MAX_PHOTO_BYTES + 16 * 1024, tooLarge = 'The upload exceeds the limit for the source photos and their layout.', wrongType = 'Send a car photo with the build sheet.') {
   const contentType = req.headers['content-type'] || '';
   if (!contentType.startsWith('multipart/form-data;')) {
     throw new RequestError(415, wrongType);
@@ -216,7 +217,7 @@ function groupWheelChanges(edits, text, hasDesignDrawing) {
   return changes;
 }
 
-async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDrawing = false, product = null) {
+async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDrawing, product, referenceSheetIndex) {
   const vehicle = describeVehicle(form, catalog);
   // Rear-only parts (exhaust, diffuser) are kept out of the required, numbered list: when no image
   // shows the rear, a required part gets placed somewhere visible, such as a front fog light.
@@ -261,7 +262,8 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     const body = sections.get(heading);
     if (!body) throw new RequestError(500, `Missing or empty section in IMAGE_PROMPT.md: ${heading}`);
     return body.replaceAll('{{view_count}}', String(viewCount)).replaceAll('{{change_count}}', String(changeCount))
-      .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle);
+      .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle)
+      .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex));
   };
   // Numbered changes are easier for the model to apply and check one by one than a run of paragraphs.
   // A spoiler mounts on a trunk lid or at the top of a tailgate. With the body style known, the
@@ -285,7 +287,8 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   const rearOnly = rearEdits.length
     ? [`${text('Rear-only changes')}\n${rearEdits.map((heading) => `- ${text(heading)}`).join('\n')}`]
     : [];
-  return [text('Shared'), text(layout), ...required, ...rearOnly, text('Checklist')].join('\n\n');
+  const detailSheet = referenceSheetIndex ? [text('Detail sheet')] : [];
+  return [text('Shared'), text(layout), ...detailSheet, ...required, ...rearOnly, text('Checklist')].join('\n\n');
 }
 
 async function frameFinalPng(bytes) {
@@ -302,6 +305,22 @@ async function assertLocalReady() {
   const status = await localStatus();
   if (!status.supported) throw new RequestError(503, 'Automatic Local setup is available on Windows x64.');
   if (status.state !== 'ready') throw new RequestError(503, status.message || 'Select Local and finish installing the local models first.');
+}
+
+async function bundleReferencePhotos(photos) {
+  const width = 2304;
+  const height = 1296;
+  const { background } = FINAL_FRAME;
+  const cells = layoutCells(photos.length, width, height, 12);
+  const tiles = [];
+  for (const [index, photo] of photos.entries()) {
+    const { x, y, w, h } = cells[index];
+    const input = await sharp(Buffer.from(await photo.arrayBuffer())).autoOrient().flatten({ background })
+      .resize(Math.floor(w), Math.floor(h), { fit: 'contain', background }).jpeg().toBuffer();
+    tiles.push({ input, left: Math.floor(x), top: Math.floor(y) });
+  }
+  const sheet = await sharp({ create: { width, height, channels: 3, background } }).composite(tiles).jpeg({ quality: 92 }).toBuffer();
+  return { file: new File([sheet], 'detail-references.jpg', { type: 'image/jpeg' }), width, height };
 }
 
 const renderProgress = new Map();
@@ -379,7 +398,7 @@ async function renderCar(req, res, mode) {
   const references = form.getAll('reference');
   const angles = form.getAll('angle');
   const layouts = form.getAll('layout');
-  if (angles.length + references.length > MAX_REFERENCE_PHOTOS) throw new RequestError(400, 'Choose at most three additional photos.');
+  if (angles.length + references.length > MAX_REFERENCE_PHOTOS) throw new RequestError(400, `Choose at most ${MAX_REFERENCE_PHOTOS} additional car photos.`);
   const catalog = await currentCatalog();
   const plan = readViewPlan(form, 1 + angles.length, catalog);
   // Studio views take the photos as references only: no source sheet and no photographed panel.
@@ -403,7 +422,6 @@ async function renderCar(req, res, mode) {
   const product = products.length ? (catalog.PRODUCT_PARTS ?? []).find(({ id }) => id === form.get('product-part')) : null;
   if (products.length && !product) throw new RequestError(400, 'Choose which part your product replaces.');
   const photos = [...layouts, form.get('photo'), ...angles, ...references, ...designs, ...products];
-  if (photos.length > MAX_EDIT_IMAGES) throw new RequestError(400, `The image service takes at most ${MAX_EDIT_IMAGES} images per edit.`);
   if (service.maxImages && photos.length > service.maxImages) {
     throw new RequestError(400, `${model} edits only one image. Try one photo without product or wheel references.`);
   }
@@ -430,7 +448,26 @@ async function renderCar(req, res, mode) {
     referenceSizes.push(metadata);
   }
 
-  const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, product);
+  // Keep the first composition, the highest-priority detail photos, and the optional part image.
+  // Fit every other original into a separate reference, never into another output view.
+  let detailFile;
+  let referenceSheetIndex = 0;
+  const imageLimit = !local && service.family === 'gpt' ? MAX_GPT_EDIT_IMAGES : MAX_EDIT_IMAGES;
+  if (photos.length > imageLimit) {
+    const partImages = designs.length + products.length;
+    const firstBundled = imageLimit - partImages - 1;
+    const bundledCount = photos.length - partImages - firstBundled;
+    try {
+      const { file, width, height } = await bundleReferencePhotos(photos.slice(firstBundled, firstBundled + bundledCount));
+      detailFile = file;
+      photos.splice(firstBundled, bundledCount, file);
+      referenceSizes.splice(firstBundled, bundledCount, { width, height });
+      referenceSheetIndex = firstBundled + 1;
+    } catch {
+      throw new RequestError(400, 'Could not open one of the detail reference photos. Choose the photos again.');
+    }
+  }
+  const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, product, referenceSheetIndex);
   if (output === 'sheet') {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
@@ -455,7 +492,7 @@ async function renderCar(req, res, mode) {
   } else {
     const primaryName = multiView ? 'source-layout' : 'car';
     report({ message: 'Waiting for the image service…' });
-    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products }));
+    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile }));
   }
   report({ message: 'Preparing the finished image…' });
   let nativeSize;
@@ -483,7 +520,34 @@ async function renderCar(req, res, mode) {
   res.end(png);
 }
 
-async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products }) {
+async function photosForSharedGpt(photos) {
+  // Leave room for multipart headers and the prompt inside the relay's 56 MiB transport cap.
+  const maxBytes = 55 * 1024 * 1024;
+  if (photos.reduce((sum, photo) => sum + photo.size, 0) <= maxBytes) return photos;
+  const perPhoto = Math.floor(maxBytes / photos.length);
+  const ready = [];
+  for (const photo of photos) {
+    if (photo.size <= perPhoto) {
+      ready.push(photo);
+      continue;
+    }
+    const original = Buffer.from(await photo.arrayBuffer());
+    const encode = (edge, quality) => sharp(original).autoOrient().resize(edge, edge, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: FINAL_FRAME.background }).jpeg({ quality }).toBuffer();
+    let bytes;
+    try {
+      bytes = await encode(1920, 90);
+      if (bytes.length > perPhoto) bytes = await encode(1024, 82);
+    } catch {
+      throw new RequestError(400, 'Could not prepare an image for the shared Foundry upload. Choose the photos again.');
+    }
+    if (bytes.length > perPhoto) throw new RequestError(413, 'The photos exceed the shared Foundry upload size. Try smaller files.');
+    ready.push(new Blob([bytes], { type: 'image/jpeg' }));
+  }
+  return ready;
+}
+
+async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile }) {
   let edit;
   if (service.family === 'flux') {
     edit = await fluxEditBody(model, prompt, photos);
@@ -492,9 +556,11 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
     edit.set('prompt', prompt);
     edit.set('model', model);
     const imageField = service.family === 'mai' || photos.length === 1 ? 'image' : 'image[]';
+    const ready = service.relay && service.family === 'gpt' ? await photosForSharedGpt(photos) : photos;
     photos.forEach((photo, index) => {
-      const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product' : `reference-${index}`;
-      edit.append(imageField, photo, `${name}.${photo.type.split('/')[1]}`);
+      const name = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product'
+        : photo === detailFile ? 'detail-references' : `reference-${index}`;
+      edit.append(imageField, ready[index], `${name}.${ready[index].type.split('/')[1]}`);
     });
     if (service.family === 'gpt') {
       edit.set('n', '1');
@@ -553,14 +619,14 @@ async function recognizeVehicle(req, res, mode) {
   }
   const form = await readForm(
     req,
-    (1 + MAX_REFERENCE_PHOTOS) * MAX_PHOTO_BYTES + 16 * 1024,
+    MAX_DECISION_PHOTOS * MAX_PHOTO_BYTES + 16 * 1024,
     'The upload exceeds the limit for the photos.',
     'Send a car photo to recognize.'
   );
   const photos = form.getAll('photo');
   if (!photos.length) throw new RequestError(400, 'Choose a JPEG, PNG or WebP car photo.');
-  if (photos.length > 1 + MAX_REFERENCE_PHOTOS) {
-    throw new RequestError(400, `Choose at most ${1 + MAX_REFERENCE_PHOTOS} photos of the same car.`);
+  if (photos.length > MAX_DECISION_PHOTOS) {
+    throw new RequestError(400, `Choose at most ${MAX_DECISION_PHOTOS} photos of the same car for recognition.`);
   }
   for (const photo of photos) {
     if (!(photo instanceof File) || !PHOTO_TYPES.includes(photo.type) || !photo.size) {

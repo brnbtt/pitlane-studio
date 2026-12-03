@@ -20,7 +20,9 @@ function statusOf(device) {
 
 function ownerView(device) {
   const { name, requestedAt, updatedAt } = device;
-  return { ...statusOf(device), name, requestedAt, updatedAt };
+  return { ...statusOf(device), name, requestedAt, updatedAt,
+    renderLimit: device.renderLimit ?? LIMITS.render.device,
+    decisionLimit: device.decisionLimit ?? LIMITS.decision.device };
 }
 
 function conditionalWrite(previous, changes) {
@@ -108,14 +110,18 @@ export function createDeviceStore(table, clock = Date.now) {
         }
         const now = clock();
         const limits = LIMITS[kind];
-        const rowKey = `limit-${kind}`;
-        const counter = await get(rowKey, options);
-        const deviceUsage = increment(device, kind, now, DAY, limits.device);
-        const globalUsage = { partitionKey, rowKey, ...increment(counter, 'day', now, DAY, limits.global) };
+        const dailyLimit = device[`${kind}Limit`] ?? limits.device;
+        const deviceUsage = increment(device, kind, now, DAY, dailyLimit);
+        const writes = [conditionalWrite(device, deviceUsage)];
+        // An increased allowance has its own pool; it cannot exhaust the default pool for other devices.
+        if (dailyLimit <= limits.device) {
+          const rowKey = `limit-${kind}`;
+          const counter = await get(rowKey, options);
+          const globalUsage = { partitionKey, rowKey, ...increment(counter, 'day', now, DAY, limits.global) };
+          writes.push(conditionalWrite(counter, globalUsage));
+        }
         // The device ETag also checks that the approval wasn't revoked while reserving the quota.
-        await table.submitTransaction([
-          conditionalWrite(device, deviceUsage), conditionalWrite(counter, globalUsage)
-        ], options);
+        await table.submitTransaction(writes, options);
       });
     },
 
@@ -124,10 +130,26 @@ export function createDeviceStore(table, clock = Date.now) {
         abortSignal: AbortSignal.timeout(6_000),
         queryOptions: {
           filter: "PartitionKey eq 'relay' and RowKey ge 'device-' and RowKey lt 'device.'",
-          select: ['RowKey', 'name', 'state', 'requestedAt', 'updatedAt']
+          select: ['RowKey', 'name', 'state', 'requestedAt', 'updatedAt', 'renderLimit', 'decisionLimit']
         }
       }).byPage({ maxPageSize: 100, continuationToken }).next();
       return { devices: value.map(ownerView), nextCursor: value.continuationToken ?? null };
+    },
+
+    async setLimits(requestId, renderLimit, decisionLimit) {
+      if (typeof requestId !== 'string' || !requestIdPattern.test(requestId)
+        || ![renderLimit, decisionLimit].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+        throw new HttpError(400, 'Send a request ID and two nonnegative daily limits.');
+      }
+      return retryConflicts(async (options) => {
+        const device = await get(deviceKey(requestId), options);
+        if (!device) throw new HttpError(404, 'Device request not found.');
+        if (device.state !== 'approved') throw new HttpError(409, 'Only approved devices can have custom limits.');
+        const changes = { renderLimit, decisionLimit, updatedAt: timestamp(clock()) };
+        const [, update, mode, condition] = conditionalWrite(device, changes);
+        await table.updateEntity(update, mode, { ...options, ...condition });
+        return ownerView({ ...device, ...changes });
+      });
     },
 
     async changeState(requestId, action) {

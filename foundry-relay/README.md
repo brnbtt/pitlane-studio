@@ -14,6 +14,7 @@ node foundry-relay/owner.js list
 node foundry-relay/owner.js approve <requestId>
 node foundry-relay/owner.js deny <requestId>
 node foundry-relay/owner.js revoke <requestId>
+node foundry-relay/owner.js limits <requestId> <rendersPerDay> <decisionsPerDay>
 ```
 
 Match the request ID shown in the studio to the owner's list before approving. The CLI uses Azure Resource Manager to resolve the app hostname and obtain the `ownerDevices` function's private key on each run. Its Azure caller needs app read and function-key listing permissions. The CLI sends the key in `x-functions-key` to `/api/owner/devices` over HTTPS without printing or storing it. Set `PITLANE_RELAY_FUNCTION_APP` when operating a differently named app in the same resource group.
@@ -29,7 +30,7 @@ Match the request ID shown in the studio to the owner's list before approving. T
 
 Image model IDs: `MAI-Image-2.7`, `MAI-Image-2.7-Flash`, `MAI-Image-2.6`, `MAI-Image-2.6-Flash`, `gpt-image-2`, `gpt-image-1-mini`, `gpt-image-1.5`, `gpt-image-2.5-flare`, `FLUX.2-pro`, `FLUX.2-flex`. Decision model IDs: `Microsoft-Decision-1.1` (mapped to deployment `pitlane-decision-1-1`) and `gpt-6-luna`. The relay sets the upstream endpoint and authorization; it accepts no remote image references, caller credentials, or endpoint overrides. Successful JSON is passed through unchanged. Upstream errors are mapped to public messages without provider diagnostics.
 
-Missing or unknown tokens get `401`; an authenticated device that is pending, denied, or revoked gets `403` on inference, with its `state` and `requestId`. Renders accept up to five photos, each up to 8 MiB; decision requests accept up to four JPEGs, each up to 3 MiB. Pairing is capped at 15 new devices per hour and 50 per UTC day. Per UTC day, each device can attempt up to 12 renders and 40 decisions, with global limits of 60 and 200 respectively. An inference attempt counts when admitted, including a rejected input or failed provider call. Limits return `429`; relay quota responses include `Retry-After`.
+Missing or unknown tokens get `401`; an authenticated device that is pending, denied, or revoked gets `403` on inference, with its `state` and `requestId`. GPT Image edits accept up to 16 inputs; MAI and FLUX edits accept up to five through this relay. The relay accepts up to 8 MiB per render image and 56 MiB per multipart request. Decision requests accept up to four JPEGs, each up to 3 MiB. Pairing is capped at 15 new devices per hour and 50 per UTC day. The default allowance is 12 renders and 40 decisions per device per UTC day, drawn from shared pools of 60 renders and 200 decisions. For each kind of request, an owner-set limit above the default uses a separate allowance; setting the default again rejoins the shared pool. Changing limits preserves the device's usage for the current day. An inference attempt counts when admitted, including a rejected input or failed provider call. Limits return `429`; relay quota responses include `Retry-After`.
 
 ## Deploy to Azure
 

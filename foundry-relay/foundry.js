@@ -22,8 +22,10 @@ const decisionModels = new Map([
 ]);
 
 const MAX_IMAGES = 5;
+const MAX_GPT_IMAGES = 16;
 const MAX_IMAGE_BYTES = 8 * MiB;
-const MAX_MULTIPART_BYTES = MAX_IMAGES * MAX_IMAGE_BYTES + 128 * 1024;
+// The deployed Functions host accepts up to 56 MiB per request, including multipart overhead.
+const MAX_MULTIPART_BYTES = 56 * MiB;
 const MAX_FLUX_BYTES = Math.ceil(MAX_IMAGES * Math.ceil(MAX_IMAGE_BYTES / 3) * 4) + 128 * 1024;
 const MAX_DECISION_BYTES = 16 * MiB + 128 * 1024;
 const MAX_PROMPT = 32_000;
@@ -87,7 +89,8 @@ async function multipartEdit(request) {
   const arrayImages = form.getAll('image[]');
   if (images.length && arrayImages.length) throw new HttpError(400, 'Use one image field format.');
   const photos = images.length ? images : arrayImages;
-  if (!photos.length || photos.length > MAX_IMAGES) throw new HttpError(400, 'Send one to five image files.');
+  const limit = service.family === 'gpt' ? MAX_GPT_IMAGES : MAX_IMAGES;
+  if (!photos.length || photos.length > limit) throw new HttpError(400, `Send between 1 and ${limit} image files.`);
   for (const photo of photos) {
     if (!(photo instanceof File) || !photo.size || !PHOTO_TYPES.has(photo.type)
       || (photo.type === 'image/webp' && service.family !== 'gpt')) throw new HttpError(400, 'Send supported image files.');
