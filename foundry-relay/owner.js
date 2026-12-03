@@ -18,9 +18,12 @@ function az(args, query) {
 
 async function main() {
   if (!/^[a-z0-9][a-z0-9-]{0,58}[a-z0-9]$/.test(appName)) throw new Error('Invalid Azure Function App name.');
-  const valid = action === 'list' ? requestId === undefined : ['approve', 'deny', 'revoke'].includes(action)
-    && requestId && /^[a-f0-9-]{36}$/.test(requestId);
-  if (!valid || extra.length) throw new Error('Usage: node owner.js list | approve <requestId> | deny <requestId> | revoke <requestId>');
+  const validId = requestId && /^[a-f0-9-]{36}$/.test(requestId);
+  const validLimits = extra.length === 2 && extra.every((value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)));
+  const valid = action === 'limits' ? validId && validLimits
+    : !extra.length && (action === 'list' ? requestId === undefined : validId && ['approve', 'deny', 'revoke'].includes(action));
+  if (!valid) throw new Error('Usage: node owner.js list | approve <requestId> | deny <requestId> | revoke <requestId> | limits <requestId> <renders> <decisions>');
+  const update = action === 'limits' ? { action, requestId, renderLimit: Number(extra[0]), decisionLimit: Number(extra[1]) } : { action, requestId };
 
   const host = az(['resource', 'show', '--resource-type', 'Microsoft.Web/sites'], 'properties.defaultHostName');
   if (!/^(?:[a-z0-9-]+\.)+azurewebsites\.net$/.test(host)) throw new Error('Azure returned an unexpected relay hostname.');
@@ -30,7 +33,7 @@ async function main() {
   const devices = [];
   do {
     const options = action === 'list' ? { headers } : {
-      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, requestId })
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(update)
     };
     const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error(`The relay rejected the owner request (HTTP ${response.status}).`);

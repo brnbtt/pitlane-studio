@@ -87,7 +87,36 @@ test('only approved devices can call Foundry; approval and revocation survive ne
   assert.equal((await handlers.render(imageEdit('MAI-Image-2.7', pending.token), context)).status, 403);
   assert.equal(calls, 1);
   const list = await handlers.admin(relayRequest('owner/devices'), context);
-  assert.deepEqual(Object.keys(list.jsonBody.devices[0]).sort(), ['name', 'requestId', 'requestedAt', 'state', 'updatedAt']);
+  assert.deepEqual(Object.keys(list.jsonBody.devices[0]).sort(), ['decisionLimit', 'name', 'renderLimit', 'requestId', 'requestedAt', 'state', 'updatedAt']);
+});
+
+test('the owner can give one device higher limits without consuming the default pool or resetting today’s use', async () => {
+  const table = fakeTable();
+  let now = Date.parse('2026-12-02T18:00:00Z');
+  const store = createDeviceStore(table, () => now);
+  const handlers = relayHandlers(store);
+  const custom = await store.requestAccess('Custom limits');
+  const standard = await store.requestAccess('Default limits');
+  const apply = (renderLimit) => handlers.admin(relayRequest('owner/devices', json({ action: 'limits', requestId: custom.requestId, renderLimit, decisionLimit: 400 })), context);
+  assert.equal((await apply(120)).status, 409);
+  await store.changeState(custom.requestId, 'approve');
+  await store.changeState(standard.requestId, 'approve');
+  await store.reserveInference(custom.token, 'render');
+  assert.equal((await apply(-1)).status, 400);
+  const changed = (await apply(120)).jsonBody;
+  assert.deepEqual([changed.name, changed.state, changed.renderLimit, changed.decisionLimit], ['Custom limits', 'approved', 120, 400]);
+
+  const reloaded = createDeviceStore(table, () => now);
+  for (let i = 1; i < 120; i++) await reloaded.reserveInference(custom.token, 'render');
+  for (let i = 0; i < 400; i++) await reloaded.reserveInference(custom.token, 'decision');
+  await assert.rejects(() => reloaded.reserveInference(custom.token, 'render'), { status: 429 });
+  await assert.rejects(() => reloaded.reserveInference(custom.token, 'decision'), { status: 429 });
+  assert.equal(table.rows.get('limit-render').dayUsed, 1);
+  assert.equal(table.rows.has('limit-decision'), false);
+  for (let i = 0; i < 12; i++) await reloaded.reserveInference(standard.token, 'render');
+  await assert.rejects(() => reloaded.reserveInference(standard.token, 'render'), { status: 429 });
+  now += 24 * 60 * 60 * 1000;
+  await reloaded.reserveInference(custom.token, 'render');
 });
 
 test('quota is shared by workers and a concurrent revoke invalidates an inference reservation', async () => {
