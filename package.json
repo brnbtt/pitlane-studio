@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "A photo-based customization studio for client car concepts.",
-  "engines": { "node": ">=22.9.0" },
+  "engines": {
+    "node": ">=22.9.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "access": "node foundry-relay/owner.js",
@@ -12,6 +14,7 @@
     "test": "node --test test/photographed-views.test.js test/views.test.js test/vehicle.test.js test/foundry-access.test.js"
   },
   "dependencies": {
+    "heic-decode": "2.1.0",
     "sharp": "0.35.6"
   }
 }

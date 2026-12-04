@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
+// iPhone photos arrive as HEIC (HEVC inside), which neither the browser nor the sharp build decodes.
+import decodeHeic from 'heic-decode';
 // Upload limits and the final frame are read once at startup; changing them needs a restart.
 import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
 import { layoutCells } from './public/views.js';
@@ -804,6 +806,38 @@ async function recognizePart(req, res, mode) {
   sendJson(res, 200, result);
 }
 
+// HEIC to JPEG for the design bay: the page sends a HEIC photo and gets back a JPEG it can show and
+// render like any other photo. The longest side is capped so the result stays under the photo limit.
+const MAX_HEIC_BYTES = 40_000_000;
+const HEIC_NAME = /\.(heic|heif)$/i;
+const HEIC_TYPES = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'];
+async function convertPhoto(req, res) {
+  const form = await readForm(req, MAX_HEIC_BYTES + 16 * 1024, 'This HEIC photo exceeds 40 MB.', 'Send a HEIC photo to convert.');
+  const photo = form.get('photo');
+  if (!(photo instanceof File) || !photo.size || !(HEIC_TYPES.includes(photo.type) || HEIC_NAME.test(photo.name))) {
+    throw new RequestError(400, 'Choose one HEIC or HEIF photo to convert.');
+  }
+  let decoded;
+  try {
+    decoded = await decodeHeic({ buffer: Buffer.from(await photo.arrayBuffer()) });
+  } catch {
+    throw new RequestError(422, `Could not open “${photo.name}”. Export it as JPG and try again.`);
+  }
+  const { width, height, data } = decoded;
+  const pixels = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  let jpeg;
+  for (const [side, quality] of [[4096, 90], [3072, 86], [2048, 82]]) {
+    jpeg = await sharp(pixels, { raw: { width, height, channels: 4 } })
+      .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality, mozjpeg: true })
+      .toBuffer();
+    if (jpeg.length <= MAX_PHOTO_BYTES) break;
+  }
+  res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+  res.end(jpeg);
+}
+
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -858,6 +892,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (pathname === '/api/identify-part' || (devModelsEnabled && pathname === '/api/dev/identify-part'))) {
       assertSameOrigin(req);
       await recognizePart(req, res, mode);
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/convert-photo') {
+      assertSameOrigin(req);
+      await convertPhoto(req, res);
       return;
     }
     if (req.method === 'GET' && pathname === '/api/status') {

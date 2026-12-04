@@ -326,6 +326,16 @@ test('a product photo is classified through the identify-part route', async () =
   assert.equal(await failure(empty), '400 Choose one JPEG, PNG or WebP product photo.');
 });
 
+test('the convert-photo route only takes HEIC and reports one it cannot open', async () => {
+  const convert = new URL('/api/convert-photo', url);
+  const png = new FormData();
+  png.set('photo', new Blob([await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer()], { type: 'image/png' }), 'car.png');
+  assert.equal(await failure(await fetch(convert, { method: 'POST', body: png })), '400 Choose one HEIC or HEIF photo to convert.');
+  const broken = new FormData();
+  broken.set('photo', new Blob([Buffer.from('not a heic file')], { type: '' }), 'IMG_0001.HEIC');
+  assert.equal(await failure(await fetch(convert, { method: 'POST', body: broken })), '422 Could not open “IMG_0001.HEIC”. Export it as JPG and try again.');
+});
+
 test('eight car photos and a product fit in one five-input edit without adding detail-only views', async () => {
   const files = [['layout', 'green'], ['photo', 'red'], ['angle', 'blue'], ['angle', 'white'], ['angle', 'black'],
     ['angle', 'purple'], ['angle', 'orange'], ['reference', 'yellow'], ['reference', 'pink'], ['product', 'gray']];

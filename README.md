@@ -54,7 +54,7 @@ For authentication, either set `AZURE_MAI_API_KEY` to a key from that resource o
 
 **GPT Image alternative:** Existing `AZURE_OPENAI_RESOURCE`, `AZURE_OPENAI_DEPLOYMENT`, and optional `AZURE_OPENAI_API_KEY` configurations still use Azure OpenAI when the MAI settings are blank. For direct OpenAI, leave all Azure settings blank and set `OPENAI_API_KEY`; `OPENAI_IMAGE_MODEL` defaults to `gpt-image-2`. `IMAGE_QUALITY` applies only to GPT Image and defaults to `low`.
 
-Restart `npm start`, load one to four photos of the same car (8 MB each) and select at least one change.
+Restart `npm start`, load one to four photos of the same car (JPG, PNG, WebP or HEIC; photos over 8 MB are scaled down in the browser, and HEIC is converted to JPEG by the studio server) and select at least one change.
 
 **Recognize the car (optional):** configure Azure or OpenCode Go as described above. Loading a photo runs detection automatically; **Detect from photo** re-runs it. The model picks a make and model family from the [FIPE](https://deividfortuna.github.io/fipe/) catalog (Brazil, free, no key). The studio fills **Make and model** for a confident match and **Body style** above 70% confidence. For a close match (under 60%, or the runner-up within 15 points), it offers candidates without filling in a guess. Adding a photo checks whether the set still shows one car model; a mismatch blocks rendering until you fix the set or choose **They are the same car**. Both fields stay editable. A full detection takes two requests, and photos go to the configured decision endpoint.
 

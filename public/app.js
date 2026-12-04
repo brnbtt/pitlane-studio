@@ -261,10 +261,10 @@ wheelBox.innerHTML = `
       <h4>Add product reference</h4>
       ${closeButton('product reference')}
     </div>
-    <input type="file" id="product-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp">
+    <input type="file" id="product-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
     <label for="product-file" class="product-drop" id="product-drop">
       <svg class="icon"><use href="#i-image"/></svg>
-      <span><b>Upload wheel image</b><small>Drop JPG, PNG or WEBP, up to 8 MB</small></span>
+      <span><b>Upload wheel image</b><small>Drop JPG, PNG, WebP or HEIC</small></span>
     </label>
     <div class="product-card" id="product-card" hidden>
       <img alt="" id="product-thumb">
@@ -294,10 +294,10 @@ kitBox.innerHTML = `
       <h4>Add product references</h4>
       ${closeButton('product references')}
     </div>
-    <input type="file" id="kit-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" multiple>
+    <input type="file" id="kit-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple>
     <label for="kit-file" class="product-drop" id="kit-drop">
       <svg class="icon"><use href="#i-image"/></svg>
-      <span><b>Upload product images</b><small>One photo per part. JPG, PNG or WEBP, up to 8 MB</small></span>
+      <span><b>Upload product images</b><small>One photo per part. JPG, PNG, WebP or HEIC</small></span>
     </label>
     <ul class="kit-list" id="kit-list" aria-label="Product photos"></ul>
     <p class="help" id="kit-help">${productLinkHelp}</p>
@@ -994,9 +994,48 @@ async function decodePhoto(file) {
   }
 }
 
+// iPhone photos come as HEIC, which the browser cannot open: the studio server converts them to
+// JPEG first. Windows often reports no type for them, so the extension counts too.
+const HEIC_NAME = /\.(heic|heif)$/i;
+const isHeic = (file) => ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'].includes(file.type) || HEIC_NAME.test(file.name);
+async function convertHeic(file) {
+  const body = new FormData();
+  body.append('photo', file);
+  let response;
+  try {
+    response = await fetch('/api/convert-photo', { method: 'POST', body });
+  } catch {
+    throw new Error('Connection lost. Check the studio server and try again.');
+  }
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || unreadablePhoto(file).message);
+  return new File([await response.blob()], file.name.replace(HEIC_NAME, '.jpg'), { type: 'image/jpeg', lastModified: file.lastModified });
+}
+
+// A photo over the limit (a 48 MP phone shot, a camera JPEG) is scaled down here instead of refused:
+// the longest side steps down until the JPEG fits. The renders never use more than 4096 px anyway.
+async function shrinkPhoto(file) {
+  const image = await decodePhoto(file);
+  const canvas = document.createElement('canvas');
+  for (const [side, quality] of [[4096, 0.9], [3072, 0.86], [2048, 0.82]]) {
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= MAX_PHOTO_BYTES) {
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+    }
+  }
+  throw new Error(`“${file.name}” is too large even scaled down. Choose a smaller image.`);
+}
+
 async function readPhoto(file) {
-  if (!PHOTO_TYPES.includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.');
-  if (file.size > MAX_PHOTO_BYTES) throw new Error('This photo exceeds 8 MB. Choose a smaller image.');
+  if (isHeic(file)) file = await convertHeic(file);
+  if (!PHOTO_TYPES.includes(file.type)) throw new Error('Choose a JPG, PNG, WebP or HEIC image.');
+  if (file.size > MAX_PHOTO_BYTES) file = await shrinkPhoto(file);
   // Keep the accepted bytes for renders and recognition, even if the original file moves or changes.
   let bytes;
   try {
@@ -1057,7 +1096,7 @@ function selectPhotos() {
     size.textContent = `, ${photoDetails.get(photo).size}`;
     detail.replaceChildren(name, size);
   } else {
-    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car. JPG, PNG or WebP, 8 MB.`;
+    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car. JPG, PNG, WebP or HEIC.`;
   }
   // Loading is the first step; once photos are in, replacing the set is a quiet link.
   byId('load-label').hidden = !photos.length;
