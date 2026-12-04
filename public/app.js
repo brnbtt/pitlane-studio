@@ -1096,7 +1096,7 @@ function selectPhotos() {
     size.textContent = `, ${photoDetails.get(photo).size}`;
     detail.replaceChildren(name, size);
   } else {
-    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car. JPG, PNG, WebP or HEIC.`;
+    detail.textContent = photos.length > 1 ? 'Pick the main view' : 'Photos of the same car.';
   }
   // Loading is the first step; once photos are in, replacing the set is a quiet link.
   byId('load-label').hidden = !photos.length;
