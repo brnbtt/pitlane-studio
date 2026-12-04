@@ -8,6 +8,7 @@ const WHEEL_Y = 36.1;
 const ROAD_Y = 46.4;
 const SILL_Y = 38;
 const SEDAN_SILL_Y = 40.55;
+const round = (value) => +(+value).toFixed(2);
 
 // The alternate shapes use the same solid fill and cutout glass as the supplied Sedan.
 const profiles = {
@@ -70,8 +71,14 @@ const sedanRoof = '<g transform="translate(120 0) rotate(90)"><svg width="54" he
   + '<path d="M846 376q86-21 172 0 12 48 10.5 109-1 60-20.5 106.6-76 16.8-152 0-19-46.6-20.5-106.6-1-61 10.5-109Z" fill="var(--car-roof)"/></svg></g>';
 let sequence = 0;
 
-function svg(box, content) {
-  return `<svg viewBox="${box}" aria-hidden="true" focusable="false">${content}</svg>`;
+// Every drawing here faces left: the supplied silhouettes nose to the right, so the content is
+// mirrored around the middle of its own box. One direction for all of them, on the cards and in
+// the vehicle panel alike.
+function svg(box, content, { flipped = true } = {}) {
+  if (!flipped) return `<svg viewBox="${box}" aria-hidden="true" focusable="false">${content}</svg>`;
+  const [x, , width] = box.split(' ').map(Number);
+  return `<svg viewBox="${box}" aria-hidden="true" focusable="false">`
+    + `<g transform="translate(${+(2 * (x + width / 2)).toFixed(2)} 0) scale(-1 1)">${content}</g></svg>`;
 }
 
 function clippedColor(shape, color, overlay = '') {
@@ -101,7 +108,7 @@ function drawnSide(profile) {
   return { body: `<path d="${profile.side}${sill}${profile.glass ?? ''}" fill="#fff" fill-rule="evenodd"/>`, wheels };
 }
 
-export function vehicleSide(style, { stripe = false, heightDelta } = {}) {
+function sideDocument(style, { stripe = false, heightDelta, part = '' } = {}) {
   const profile = profiles[style] ?? profiles.coupe;
   const heightDiagram = Number.isFinite(heightDelta);
   const baseShift = -(profile.lift ?? 0);
@@ -115,7 +122,57 @@ export function vehicleSide(style, { stripe = false, heightDelta } = {}) {
     + `<path d="M43 ${sill}h34V${ROAD_Y}H43Z" fill="${ACCENT}" opacity=".2"/>`
     + `<path d="M60 ${sill}V${ROAD_Y}M55 ${sill}h10m-10 ${ROAD_Y - sill}h10" fill="none" stroke="${ACCENT}" stroke-width="1.5"/>` : '';
   return svg(heightDiagram ? HEIGHT_BOX : SIDE_BOX, clippedColor(wheels, METAL)
-    + `<g transform="translate(0 ${shift})">${clippedColor(body, METAL, accent)}</g>` + clearance);
+    + `<g transform="translate(0 ${shift})">${clippedColor(body, METAL, accent)}${part}</g>` + clearance);
+}
+
+export function vehicleSide(style, options = {}) {
+  return sideDocument(style, options);
+}
+
+// The sill shapes are the ones from the new icon set, lifted from its drawings and registered on
+// the car the app already draws: the source box is stretched between the two arches, so the skirt
+// keeps the profile it was drawn with instead of being redrawn here. Fenders stay in part-art.js:
+// the new drawing shows them from above, one arch at each corner, which a side view cannot carry.
+const LIFTED_SKIRTS = {
+  street: {
+    d: 'M166.77 171.57Q165.69 170.01 167.59 170.01L346.31 170.01Q348.21 170.01 347.96 171.89L346.83 180.02Q346.31 183.79 342.51 183.79L178.99 183.79Q175.19 183.79 173.03 180.66Z',
+    box: [165.69, 170.01, 348.21, 183.79],
+    top: -1.4,
+    height: 4.4,
+    fill: 'var(--car-roof)',
+  },
+  blades: {
+    d: 'M178.04 173.81Q178.04 171.91 179.94 171.91L332.06 171.91Q333.96 171.91 334.5 170.09L336.26 164.22Q336.81 162.4 338.71 162.4L342.51 162.4Q344.41 162.4 344.28 164.3L342.71 186.17Q342.51 189.02 339.66 188.92L205.61 184.39Q201.81 184.26 198.13 183.31L180.8 178.8Q178.04 178.09 178.04 175.23Z',
+    box: [178.04, 162.4, 344.41, 189.02],
+    top: .4,
+    height: 5,
+    fill: 'var(--accent-text)',
+  },
+};
+
+function partShapes(style, kind) {
+  const shape = LIFTED_SKIRTS[kind];
+  if (!shape) return '';
+  const profile = profiles[style] ?? profiles.coupe;
+  const axles = profile.axles ?? WHEEL_X;
+  const radius = profile.wheelRadius ?? 10;
+  const sill = style === 'sedan' ? SEDAN_SILL_Y : SILL_Y;
+  const arch = style === 'sedan' ? 10.5 : radius + 2.6;
+  const [x0, y0, x1, y1] = shape.box;
+  const left = axles[0] + arch;
+  const right = axles[1] - arch;
+  const scaleX = (right - left) / (x1 - x0);
+  const scaleY = shape.height / (y1 - y0);
+  const tx = left - x0 * scaleX;
+  const ty = sill + shape.top - y0 * scaleY;
+  // The keyline is sized in source units, so it lands at 0.7 after the stretch.
+  return `<g transform="translate(${round(tx)} ${round(ty)}) scale(${round(scaleX)} ${round(scaleY)})">`
+    + `<path d="${shape.d}" fill="${shape.fill}" stroke="var(--card)" stroke-width="${round(.7 / scaleY)}" paint-order="stroke" stroke-linejoin="round"/>`
+    + '</g>';
+}
+
+export function vehicleSidePart(style, kind) {
+  return sideDocument(style, { part: partShapes(style, kind) });
 }
 
 // Rear spoilers drawn on the rear half of each side profile: the gray car with its glass and wheel

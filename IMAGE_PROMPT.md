@@ -304,13 +304,13 @@ Add a slim black lip spoiler along the bottom edge of the front bumper.
 
 Add a carbon-fiber track splitter that extends forward beyond the front bumper, with small carbon canards on the bumper corners.
 
-### skirts.skirts
+### skirts.street
 
-Add body-color side skirts that extend the sills downward between the wheel arches.
+Add plain gloss black side skirts below the sills on both sides, between the front and rear wheel arches: a smooth, low panel that follows the sill line, sits close to the body and adds no vents, fins, wings or visible texture. It reads as a quiet black trim along the bottom of the doors, less prominent than a blade.
 
 ### skirts.blades
 
-Add thin carbon-fiber blades below the sills between the wheel arches.
+Add thin side skirt blades below the sills on both sides, between the front and rear wheel arches: a narrow, flat blade mounted on short legs so it stands slightly off the body, with a small kick up in front of the rear wheel. Smooth painted finish, not carbon fibre, not textured.
 
 ### diffuser.street
 

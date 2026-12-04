@@ -620,23 +620,24 @@ details[open] > summary .chevron { rotate: 180deg; }
 .menu-groups button {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .35rem;
+  gap: .1rem;
   min-height: 42px;
-  padding: .35rem .25rem;
+  padding: .4rem .25rem;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--card);
   color: var(--ink);
-  font-size: .8125rem;
+  font-size: .75rem;
   font-weight: 560;
   line-height: 1.15;
   white-space: nowrap;
 }
 .menu-groups button:hover { border-color: var(--line-strong); }
 .menu-groups [aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 650; }
-.menu-groups .icon { width: 17px; height: 17px; }
+.menu-groups .icon { width: 26px; height: 26px; }
 .group-dot { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border: 2px solid var(--paper); border-radius: 50%; background: var(--accent); }
 :root[data-theme=light] .group-dot { background: var(--accent-line); }
 .menu-groups [aria-pressed=true] .group-dot { background: var(--accent); }
@@ -794,6 +795,29 @@ details[open] > summary .chevron { rotate: 180deg; }
 .kit .choice, .stance .choice { grid-template-rows: 60px 1fr; }
 .kit .card-art { color: var(--ink); }
 .kit .card-art svg, .stance .card-art svg { height: 55px; }
+
+/* ---- Part drawings ---------------------------------------------------------------------- */
+/* public/part-art.js carries geometry only; these classes give it the theme's colors, so one
+   drawing serves light and dark. Same palette the old inline builders used. */
+.pl-i {
+  --pl-line: color-mix(in srgb, var(--part-detail) 82%, var(--card));
+  --pl-metal: color-mix(in srgb, var(--part-metal) 88%, var(--part-detail));
+}
+.pl-b { fill: var(--car-icon); }
+.pl-c { fill: var(--card); }
+.pl-k { fill: var(--part-detail); }
+.pl-kk { fill: var(--part-detail); stroke: var(--card); paint-order: stroke; }
+.pl-r { fill: var(--car-roof); }
+.pl-t { fill: color-mix(in srgb, var(--part-detail) 38%, #262c2b); stroke: color-mix(in srgb, var(--part-detail) 70%, #262c2b); }
+.pl-tf { fill: color-mix(in srgb, var(--part-detail) 38%, #262c2b); }
+.pl-tg { fill: none; stroke: color-mix(in srgb, var(--part-detail) 40%, var(--card)); }
+.pl-m { fill: var(--pl-metal); stroke: var(--pl-line); }
+.pl-mf { fill: var(--pl-metal); }
+.pl-s { fill: none; stroke: var(--pl-line); }
+.pl-a { fill: var(--accent-text); stroke: var(--card); paint-order: stroke; }
+.pl-as { fill: none; stroke: var(--accent-text); }
+.pl-x { stroke: var(--pl-line); }
+.pl-i path, .pl-i circle, .pl-i rect { stroke-linecap: round; stroke-linejoin: round; }
 .card-name {
   display: grid;
   place-items: center;

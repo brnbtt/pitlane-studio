@@ -1,6 +1,6 @@
-import { bodyKitIcons } from './body-kit-art.js';
-import { vehicleSide, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
-import { buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
+import { groupIcons, partIcons } from './part-art.js';
+import { vehicleSide, vehicleSidePart, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
+import { assignDefaultAngles, buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
 import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
@@ -54,94 +54,23 @@ const SAME_MODEL_MIN = 0.35;
 let rendering = null;
 let loadingPhoto = false;
 
-// The diagrams inherit the theme's metal and outline colors. Finish samples, glass and
-// titanium tips keep their material colors in both themes.
-let iconCount = 0;
-const uid = (name) => `icon-${name}-${++iconCount}`;
-const svg = (body, box = '0 0 32 32') => `<svg viewBox="${box}" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const masked = (holes, shape) => {
-  const id = uid('mask');
-  return `<mask id="${id}" maskUnits="userSpaceOnUse"><rect x="-4" y="-4" width="72" height="72" fill="#fff"/>${holes}</mask><g mask="url(#${id})">${shape}</g>`;
-};
-const polar = (r, deg) => {
-  const a = (deg - 90) * Math.PI / 180;
-  return `${(16 + r * Math.cos(a)).toFixed(2)} ${(16 + r * Math.sin(a)).toFixed(2)}`;
-};
-const around = (count, draw) => Array.from({ length: count }, (_, i) => draw(i * 360 / count)).join('');
-
-// Paint spheres: same diffuse body, different specular response.
-const sphere = (contrast, extra = '') => {
-  const shade = uid('shade');
-  const [lit, dark] = contrast === 'flat' ? ['#7d8a85', '#4a5551'] : ['#9aa8a2', '#27302d'];
-  return svg(`<defs><radialGradient id="${shade}" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="${lit}"/><stop offset="1" stop-color="${dark}"/></radialGradient></defs>`
-    + `<circle cx="16" cy="16" r="12.5" fill="url(#${shade})" stroke="none"/>${extra}`
-    + '<circle cx="16" cy="16" r="12.5" stroke-width=".8" opacity=".35"/>');
-};
-const softGlow = () => {
-  const glow = uid('glow');
-  return `<defs><radialGradient id="${glow}" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><ellipse cx="12.4" cy="11" rx="7.5" ry="6" fill="url(#${glow})" stroke="none"/>`;
-};
-
-// Wheels: rubber, machined rim lip, then the spoke pattern.
-const wheel = (face) => svg('<circle cx="16" cy="16" r="13.2" fill="var(--part-metal)" fill-opacity=".44" stroke-width="2.4"/>'
-  + '<circle cx="16" cy="16" r="11.1" stroke-width=".85"/><path d="M8.7 5.8a12.5 12.5 0 0 1 7.3-2.4" stroke="var(--card)" stroke-width=".7"/>' + face);
-const hub = (r = 3.2) => masked('<circle cx="16" cy="16" r="1.1" fill="#000"/>', `<circle cx="16" cy="16" r="${r}" fill="currentColor" stroke="none"/>`);
-
-const brakeCaliper = (color) => svg('<circle cx="14" cy="16" r="11" fill="var(--part-metal)" stroke-width="1.1"/>'
-  + '<circle cx="14" cy="16" r="7.7" stroke-width=".7"/><circle cx="14" cy="16" r="3.1" fill="var(--card)" stroke-width="1"/>'
-  + '<path d="m14 11.2.01 0m4.6 3.4.01 0m-1.7 5.5.01 0m-5.8 0 .01 0m-1.7-5.5.01 0" stroke-width="1.2"/>'
-  + `<path d="M22 7h3.8l3.2 3v12l-3.2 3H22v-4.2l1.4-1.6v-6.4L22 11.2Z" fill="${color ?? 'var(--card)'}" stroke-width="1.2"/>`
-  + '<path d="M26.4 12.7v6.6" stroke-width="1.1"/>');
-
-const ACCENT_STROKE = 'stroke="var(--accent-text)"';
-// Tint: the upper side of a car (roof, pillars, beltline and the top of the doors) with its glass
-// in fixed tones, so a darker tint reads darker in either theme. Clear glass keeps its reflections;
-// through light film the seats still show, through dark film they do not.
-const TINT_BOX = '0 0 64 30';
-const SIDE_GLASS = 'M9.4 21.4L16.4 11.6Q19 8.8 25 8.6H41Q48.4 8.8 54.6 15.2L58.2 21.4Z';
-const tintSide = (glassFill, seatOpacity) => svg(`<path d="${SIDE_GLASS}" fill="${glassFill}" stroke="none"/>`
-  // Headrests behind the glass.
-  + `<path d="M28.6 21.4v-5.2q0-1.6 1.6-1.6h1q1.4 0 1.4 1.6v5.2Z M46.2 21.4v-4.8q0-1.6 1.6-1.6h1q1.4 0 1.4 1.6v4.8Z" fill="#3a4046" fill-opacity="${seatOpacity}" stroke="none"/>`
-  + '<path d="M16.6 19.6L22.4 12.2M20.4 19.6L25.4 13.4" stroke="#fff" stroke-width="1" opacity=".7"/>'
-  // Roof arc, A and C pillars, B pillar, beltline and the door shut lines below it.
-  + '<path d="M3.6 21.6L13.6 9.4Q17.4 5.4 25 5.2H41.4Q50.6 5.4 58.6 13.6L62.4 21.6" stroke-width="1.8"/>'
-  + `<path d="${SIDE_GLASS}" stroke-width="1.3"/>`
-  + '<path d="M35.6 8.6V21.4" stroke-width="2.4"/><path d="M1.6 21.8H63" stroke-width="1.5"/>'
-  + '<path d="M9 21.8Q8 26 10.4 29.6M36.4 21.8Q36 26 37.4 29.6" stroke-width="1.3"/>', TINT_BOX);
-
-// Wheel size: the overall diameter stays put while the rim grows and the sidewall thins.
-const sized = (rim, dashed = false) => svg(`<circle cx="16" cy="16" r="${((13.8 + rim) / 2).toFixed(2)}" stroke-width="${(13.8 - rim).toFixed(2)}" opacity=".85"/>`
-  + `<circle cx="16" cy="16" r="${(rim - .5).toFixed(2)}" stroke-width="1.3" ${dashed ? 'stroke-dasharray="2 1.8"' : ACCENT_STROKE}/>`
-  + around(5, (a) => `<path d="M${polar(2.4, a)}L${polar(rim - 1.3, a)}" stroke-width="1.5"/>`) + '<circle cx="16" cy="16" r="1.5" fill="currentColor" stroke="none"/>');
-
-// Tyres: a fixed dark tyre so a white wall or red line reads in either theme.
-const tyre = (sidewall = '', dashed = false) => svg('<circle cx="16" cy="16" r="11.2" stroke="#262c2b" stroke-width="5"/>'
-  + `<circle cx="16" cy="16" r="13.7" stroke-width=".9"${dashed ? ' stroke-dasharray="2 1.8"' : ' opacity=".5"'}/>`
-  + '<circle cx="16" cy="16" r="8.2" fill="currentColor" stroke="none" opacity=".22"/>'
-  + around(5, (a) => `<path d="M${polar(2.2, a)}L${polar(7.6, a)}" stroke-width="1.4"/>`) + sidewall);
-const lettering = [-48, -36, -24, -12, 0, 12, 24, 36, 48].flatMap((a) => [a, a + 180])
-  .map((a) => `<path d="M${polar(11.2, a - 3.6)}L${polar(11.2, a + 3.6)}" stroke="#f4f4f0" stroke-width="1.5"/>`).join('');
-
-// The axle and wheels are enough to explain camber and track width.
-const wheelAlignment = ({ camber = 0, offset = 0, guides = false } = {}) => {
-  const wheels = [[25 - offset, camber], [85 + offset, -camber]];
-  return svg('<path d="M10 39h90" stroke-width="1" opacity=".45"/>'
-    + '<path d="M29 22h52" stroke-width="3"/><circle cx="55" cy="22" r="4" fill="var(--part-metal)" stroke-width="1.5"/>'
-    + (guides ? '<path d="M25 6v32m60-32v32" stroke-width="1" stroke-dasharray="2 2" opacity=".5"/>' : '')
-    + wheels.map(([x, angle]) => `<g transform="translate(${x} 38) rotate(${angle})">`
-      + '<rect x="-5" y="-28" width="10" height="27" rx="2.5" fill="#263244" stroke-width="1.3"/>'
-      + `<path d="M0-23v17" ${camber || offset ? ACCENT_STROKE : 'stroke="#a8b4c7"'} stroke-width="2.2"/></g>`).join(''), '0 0 110 46');
-};
-
-const profileArt = {
+// Parts that show the whole car are drawn on the same side and top views Vehicle details uses, so
+// the card and the little car in the rail are the same car. The body kit parts sit on that car.
+const PROFILE_PARTS = {
   'livery.original': (profile) => vehicleSide(profile),
   'livery.stripes': (profile) => vehicleTop(profile, 'stripes'),
   'livery.side': (profile) => vehicleSide(profile, { stripe: true }),
   'livery.roof': (profile) => vehicleTop(profile, 'roof'),
-  // Spoilers on the rear half of the chosen body style, so a hatchback shows its roof spoiler.
   ...Object.fromEntries(['original', 'lip', 'ducktail', 'roof', 'wing']
     .map((part) => [`spoiler.${part}`, (profile) => vehicleSpoiler(profile, part)])),
+  ...Object.fromEntries([
+    ['original', 0], ['lifted', 40], ['street', -20], ['track', -35], ['slammed', -60],
+  ].map(([option, deltaMm]) => [`stance.${option}`, (profile) => vehicleSide(profile, { heightDelta: deltaMm })])),
+  'skirts.original': (profile) => vehicleSide(profile),
+  'skirts.street': (profile) => vehicleSidePart(profile, 'street'),
+  'skirts.blades': (profile) => vehicleSidePart(profile, 'blades'),
 };
+const profileArt = PROFILE_PARTS;
 const profileCards = [];
 function updateProfileArt() {
   // The empty default shows sedan diagrams until the user picks a body style.
@@ -168,51 +97,11 @@ function updateRearOptions() {
   }
 }
 
-const icons = {
-  'finish.original': svg('<circle cx="16" cy="16" r="12" stroke-width="1.5" stroke-dasharray="2.6 2.6"/>'),
-  'finish.gloss': sphere('full', '<rect x="7.6" y="7.4" width="8.6" height="4.2" rx="2.1" fill="#fff" stroke="none" transform="rotate(-32 11.9 9.5)"/>'
-    + '<circle cx="18.6" cy="8.2" r="1.1" fill="#fff" stroke="none"/><path d="M24.6 18.4a9 9 0 0 1-6.8 7" stroke="#fff" stroke-width="1.2" opacity=".55"/>'),
-  'finish.satin': sphere('full', softGlow()),
-  'finish.matte': sphere('flat'),
-  'tint.original': tintSide('#e7eef1', .55),
-  'tint.light': tintSide('#a3adb3', .35),
-  'tint.dark': tintSide('#30363b', 0),
-  'wheels.original': wheel('<circle cx="16" cy="16" r="6.6" stroke-width="1.3" stroke-dasharray="2 2"/>'),
-  'wheels.five-spoke': wheel(around(5, (a) => `<path d="M${polar(3, a - 22)}L${polar(10.4, a - 9)}L${polar(10.4, a + 9)}L${polar(3, a + 22)}z" fill="currentColor" stroke="none"/>`) + hub()),
-  'wheels.ten-spoke': wheel(around(10, (a) => `<path d="M${polar(3, a)}L${polar(10.4, a)}" stroke-width="1.5"/>`) + hub()),
-  'wheels.y-spoke': wheel(around(5, (a) => `<path d="M${polar(3, a)}L${polar(6.4, a)}L${polar(10.4, a - 12)}M${polar(6.4, a)}L${polar(10.4, a + 12)}" stroke-width="1.5"/>`) + hub()),
-  'wheels.mesh': wheel('<circle cx="16" cy="16" r="8.4" stroke-width=".7" opacity=".7"/>'
-    + around(12, (a) => `<path d="M${polar(3, a)}L${polar(10.6, a + 30)}M${polar(3, a)}L${polar(10.6, a - 30)}" stroke-width=".75"/>`) + hub(3.4)),
-  'wheels.turbofan': wheel(masked(around(12, (a) => `<path d="M${polar(4.6, a)}Q${polar(8.4, a + 4)} ${polar(9.6, a + 30)}" stroke="#000" stroke-width="1.5"/>`) + '<circle cx="16" cy="16" r="1.1" fill="#000"/>',
-    '<circle cx="16" cy="16" r="10.2" fill="currentColor" stroke="none"/>') + '<circle cx="16" cy="16" r="3.6" stroke-width=".9"/>'),
-  'wheels.deep-dish': wheel('<circle cx="16" cy="16" r="9.3" stroke-width="2.4" opacity=".45"/><circle cx="16" cy="16" r="7.4" stroke-width="1"/>'
-    + around(6, (a) => `<path d="M${polar(2.6, a)}L${polar(6.9, a)}" stroke-width="1.6"/>`) + hub(2.6)),
-  'size.original': sized(8, true),
-  'size.plus1': sized(9),
-  'size.plus2': sized(10),
-  'size.plus3': sized(11),
-  'tyres.original': tyre('', true),
-  'tyres.letters': tyre(lettering),
-  'tyres.redline': tyre('<circle cx="16" cy="16" r="9.4" stroke="#d8402f" stroke-width="1.1"/>'),
-  'tyres.whitewall': tyre('<circle cx="16" cy="16" r="11.1" stroke="#f4f4f0" stroke-width="2.6"/>'),
-  'camber.original': wheelAlignment(),
-  'camber.mild': wheelAlignment({ camber: 7, guides: true }),
-  'camber.aggressive': wheelAlignment({ camber: 16, guides: true }),
-  'fitment.original': wheelAlignment({ guides: true }),
-  'fitment.flush': wheelAlignment({ offset: 4, guides: true }),
-  'fitment.wide': wheelAlignment({ offset: 8, guides: true })
-};
 const WIDE_ICONS = new Set(['livery', 'tint', 'stance', 'camber', 'fitment']);
 
 // The Customize panel works like a garage menu: pick a group, then open a part; each part is a
 // row that shows its current choice and opens into option cards. Every radio stays in the form,
 // so closed rows and hidden groups still submit.
-const GROUP_ICONS = {
-  body: '<path d="M14.5 4.5 19.5 9.5 10 19H5v-5Z"/><path d="m12.5 6.5 5 5"/>',
-  wheels: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3.5v6.3M12 14.2v6.3M3.9 9.4l6 1.9M14.1 12.7l6 1.9M6.7 18.9l3.7-5.1M13.6 10.2l3.7-5.1M6.7 5.1l3.7 5.1M13.6 13.8l3.7 5.1"/>',
-  kit: '<path d="M3 15.5h13.5c1.8 0 3.2-.6 4.5-2"/><path d="M4.5 15.5 6 12h9l3.5-3.5H21M9 15.5v3"/>',
-  stance: '<path d="M7 3.5h10M7 20.5h10M8 6l8 2.5-8 2.5 8 2.5-8 2.5 8 2.5"/>'
-};
 const lineIcon = (body) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const groupBar = document.createElement('div');
 groupBar.className = 'menu-groups';
@@ -234,7 +123,7 @@ for (const group of groups) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.group = group.id;
-  button.innerHTML = lineIcon(GROUP_ICONS[group.id] ?? '');
+  button.innerHTML = groupIcons[group.id] ?? '';
   const name = document.createElement('span');
   name.textContent = group.label;
   const count = document.createElement('i');
@@ -302,12 +191,9 @@ for (const category of categories) {
     const art = document.createElement('span');
     art.className = 'card-art';
     const key = `${category.id}.${option.id}`;
-    const draw = category.id === 'stance'
-      ? (profile) => vehicleSide(profile, { heightDelta: option.deltaMm })
-      : profileArt[key];
-    const icon = bodyKitIcons[key] ?? icons[key];
+    const draw = profileArt[key];
+    const icon = partIcons[key];
     if (draw) profileCards.push({ art, draw });
-    else if (category.id === 'calipers') art.innerHTML = brakeCaliper(option.hex);
     else if (icon) art.innerHTML = icon;
     else if (category.swatches) {
       const swatch = document.createElement('i');
@@ -725,6 +611,7 @@ panels.addEventListener('change', (event) => {
   if (!nextGroup) return;
   showGroup(nextGroup.id, { advance: true });
   requestAnimationFrame(() => panels.scrollTo({ top: 0 }));
+
 });
 
 // A toggle reads as part of its category ("Roof · Gloss black"), never as a separate part. The
@@ -1267,6 +1154,7 @@ function viewPlan() {
   if (mode === 'four') return buildViewPlan([photo, ...references], angleChoice);
   return null;
 }
+
 
 // What the source sheet contains: null cells stay empty for the model to fill. A single photo
 // needs no sheet; it keeps its own proportions. Studio views have no sheet: the photos go as
@@ -1868,6 +1756,7 @@ document.addEventListener('keydown', (event) => {
   stepHistory(key === 'y' || event.shiftKey ? 1 : -1);
 });
 
+
 // Present shows the image alone, full screen; the corner button keeps the viewport tools.
 const viewport = byId('viewport');
 async function fullScreen(presenting) {
@@ -1900,36 +1789,6 @@ byId('rail-toggle').addEventListener('click', (event) => {
   event.currentTarget.title = label;
 });
 for (const button of viewButtons) button.addEventListener('click', () => showView(button.dataset.view));
-
-// The chosen wheel's icon, drawn as a plain PNG, shows the model the spoke pattern to copy, so a
-// photographed wheel that merely sounds alike (a stock ten-spoke) is not kept. Theme colors are
-// swapped for fixed drawing colors: dark outlines on white.
-async function wheelDesignDrawing() {
-  const design = build.elements.wheels?.value;
-  const icon = design && design !== 'original' && icons[`wheels.${design}`];
-  if (!icon) return null;
-  const markup = icon.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" ')
-    .replace(/currentColor/g, '#1a211f').replace(/var\(--part-metal\)/g, '#b9c1bd').replace(/var\(--card\)/g, '#ffffff')
-    .replace(/var\(--[a-z-]+\)/g, '#8a908d');
-  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 512;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, 512, 512);
-    context.drawImage(image, 0, 0, 512, 512);
-    const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    return png ? new File([png], 'wheel-design.png', { type: 'image/png' }) : null;
-  } catch {
-    return null;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function trackRenderProgress(id, local) {
   const panel = byId('render-progress');
@@ -2025,6 +1884,7 @@ build.addEventListener('submit', async (event) => {
     updateControls();
     const plan = output === 'sheet' ? viewPlan() : null;
     if (plan?.error) throw new Error(plan.error);
+
     const panels = output === 'sheet' ? sourcePanels(plan) : null;
     const angles = panels ? selectedAngles() : [];
     const layout = panels ? await createSourceLayout(panels) : null;
@@ -2049,12 +1909,6 @@ build.addEventListener('submit', async (event) => {
       request.append('product', await imageForEdit(entry.file, supportsWebp));
       request.append('product-part', entry.part);
     }
-    if (!sent.length && imageCount < MAX_EDIT_IMAGES) {
-      // The wheel drawing never travels with product photos, and rides along only while the
-      // request stays within the image limit.
-      const drawing = await wheelDesignDrawing();
-      if (drawing) request.set('design', drawing);
-    }
     // A source sheet still being drawn must not take the screen from this render.
     renderStarts += 1;
     const response = await fetch(endpoint, { method: 'POST', body: request });
@@ -2067,6 +1921,7 @@ build.addEventListener('submit', async (event) => {
     progress.saving();
     const blob = await response.blob();
     let historyIssue = '';
+
     try {
       await saveRender(blob, response.headers, { output, vehicle: String(request.get('vehicle')).trim() });
     } catch {

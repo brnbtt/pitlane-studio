@@ -179,8 +179,8 @@ export const categories = [
     id: 'skirts', group: 'kit', tab: 'Skirts', label: 'Side skirts',
     options: [
       { id: 'original', label: 'Original' },
-      { id: 'skirts', label: 'Body color' },
-      { id: 'blades', label: 'Carbon blades' }
+      { id: 'street', label: 'Street' },
+      { id: 'blades', label: 'Blades' }
     ]
   },
   {
