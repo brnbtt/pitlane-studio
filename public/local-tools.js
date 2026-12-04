@@ -1,28 +1,23 @@
 // Dev tools, loaded only by /dev.html; the normal design bay at / never loads this file.
-// - a DEV pill in the top bar: one button applies the fixed test build below, and Models opens
-//   the Model lab when the server allows it;
+// - a DEV pill in the top bar: one button applies the build of the newest render in the history,
+//   and Models opens the Model lab when the server allows it;
 // - "Copy log": copies one image with the original, the preview and the final (when made) and the
 //   build written out, ready to paste into a chat (image only, so the chat keeps the picture).
 import { BODY_STYLES, categories } from './catalog.js';
-
-// The fixed build behind the Apply test build button: a track-day kit on a gloss Cobalt car.
-const TEST_BUILD = {
-  paint: 'blue',
-  finish: 'gloss',
-  tint: 'dark',
-  wheels: 'ten-spoke',
-  rim: 'white',
-  size: 'plus1',
-  front: 'lip',
-  skirts: 'skirts',
-  diffuser: 'street',
-  exhaust: 'dual',
-  stance: 'track'
-};
+import { latestBuild } from './render-history.js';
 
 const byId = (id) => document.getElementById(id);
 // What the server said each render cost, keyed by view, for the DEV line and the Copy log.
 const lastRuns = new Map();
+// One line under the Model lab pickers: the last image render and the last decision run, side by side.
+const labSummary = { image: '', decision: '' };
+function paintLabSummary() {
+  const line = byId('lab-summary');
+  if (!line) return;
+  const parts = [labSummary.image, labSummary.decision].filter(Boolean);
+  line.textContent = parts.join(' | ');
+  line.hidden = !parts.length;
+}
 
 function applyBuild(build, name) {
   const options = byId('options');
@@ -31,12 +26,18 @@ function applyBuild(build, name) {
   for (const box of options.querySelectorAll('input[type=checkbox]')) box.checked = false;
   for (const [category, value] of Object.entries(build)) {
     if (value === 'original') continue;
-    const input = options.querySelector(`input[name="${category}"][value="${value}"]`);
+    // A trailing "+" means the category's toggle was on (the spoiler's gloss black).
+    const toggled = value.endsWith('+');
+    const input = options.querySelector(`input[name="${category}"][value="${value.replace(/\+$/, '')}"]`);
     if (!input) {
       console.warn(`${name}: ${category}.${value} is not in the catalog`);
       continue;
     }
     input.checked = true;
+    if (toggled) {
+      const box = options.querySelector(`input[type=checkbox][name^="${category}-"]`);
+      if (box) box.checked = true;
+    }
   }
   // One change event lets the design bay refresh its menu, summary and buttons.
   options.querySelector('input[type=radio]:checked').dispatchEvent(new Event('change', { bubbles: true }));
@@ -90,7 +91,7 @@ function addDevPanel() {
   panel.innerHTML = `
     <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg>DEV</span>
     <span class="dev-sep" aria-hidden="true"></span>
-    <button type="button" class="dev-action" id="dev-test-build" title="Replace the current build with the fixed test build">Apply test build</button>
+    <button type="button" class="dev-action" id="dev-last-build" title="Replace the current build with the newest one in the render history">Apply last build</button>
     <button type="button" class="dev-action" id="dev-models" aria-expanded="false" aria-controls="model-lab" hidden>Models</button>`;
   // In the top bar, between the history buttons and the engine controls: out of the way of the
   // build sheet and the render buttons.
@@ -98,7 +99,25 @@ function addDevPanel() {
   const end = topbar?.querySelector('.topbar-end');
   if (topbar) topbar.insertBefore(panel, end);
   else document.body.append(panel);
-  byId('dev-test-build').addEventListener('click', () => applyBuild(TEST_BUILD, 'Test build'));
+  const lastBuild = byId('dev-last-build');
+  lastBuild.addEventListener('click', async () => {
+    lastBuild.disabled = true;
+    let parts = null;
+    try {
+      parts = await latestBuild();
+    } catch (error) {
+      console.warn('Could not read the render history:', error);
+    }
+    lastBuild.disabled = false;
+    if (!parts) {
+      lastBuild.textContent = 'No build in history';
+      setTimeout(() => { lastBuild.textContent = 'Apply last build'; }, 2000);
+      return;
+    }
+    applyBuild(parts, 'Last build');
+    lastBuild.textContent = 'Build applied';
+    setTimeout(() => { lastBuild.textContent = 'Apply last build'; }, 2000);
+  });
 }
 
 // ---- Model lab -------------------------------------------------------------------------
@@ -152,7 +171,7 @@ async function addModelLab() {
   lab.setAttribute('role', 'dialog');
   lab.setAttribute('aria-label', 'Model lab');
   lab.style.cssText = [
-    'position:fixed', 'left:12px', 'top:64px', 'z-index:1001', 'width:320px', 'max-width:calc(100vw - 2rem)',
+    'position:fixed', 'left:12px', 'top:64px', 'z-index:1001', 'width:380px', 'max-width:calc(100vw - 2rem)',
     'display:grid', 'gap:.45rem', 'padding:.7rem',
     'border:1px solid var(--line-strong)', 'border-radius:8px',
     'background:var(--card)', 'box-shadow:var(--shadow)'
@@ -162,10 +181,14 @@ async function addModelLab() {
     <select id="lab-image-model" aria-label="Image model" style="width:100%;min-width:0"></select>
     <select id="lab-image-quality" aria-label="GPT image quality" style="width:100%;min-width:0"></select>
     <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
-    <p class="help" id="lab-decision-run" aria-live="polite" hidden></p>
-    <p class="help" id="lab-image-cost" aria-live="polite" hidden></p>`;
+    <p class="help" id="lab-summary" aria-live="polite" hidden
+       style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>`;
   document.body.append(lab);
   const toggle = byId('dev-models');
+  const closeLab = () => {
+    lab.hidden = true;
+    toggle?.setAttribute('aria-expanded', 'false');
+  };
   toggle?.addEventListener('click', () => {
     lab.hidden = !lab.hidden;
     if (!lab.hidden) {
@@ -176,11 +199,23 @@ async function addModelLab() {
     }
     toggle.setAttribute('aria-expanded', String(!lab.hidden));
   });
+  // A press anywhere else closes the panel, so it never hangs over the studio.
+  document.addEventListener('pointerdown', (event) => {
+    if (lab.hidden || event.target.closest('#model-lab, #dev-models')) return;
+    closeLab();
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !lab.hidden) closeLab();
+  });
   const node = (id) => lab.querySelector(`#${id}`);
   const image = node('lab-image-model');
-  image.add(new Option('Studio defaults', ''));
+  const defaultOption = new Option(`Default · ${config.finalModel}`, '');
+  defaultOption.title = `Studio defaults · final ${config.finalModel} · preview ${config.previewModel}`;
+  image.add(defaultOption);
   for (const model of config.models) {
-    const option = new Option(`${model.id} · ${imagePrice(model)}${model.available ? '' : ' · unavailable'}`, model.id);
+    const isDefault = model.id === config.finalModel ? ' · default final'
+      : model.id === config.previewModel ? ' · default preview' : '';
+    const option = new Option(`${model.id} · ${imagePrice(model)}${isDefault}${model.available ? '' : ' · unavailable'}`, model.id);
     option.disabled = !model.available;
     option.dataset.family = model.family;
     image.add(option);
@@ -200,23 +235,43 @@ async function addModelLab() {
   quality.addEventListener('change', labChanged);
   lab.addEventListener('lab-access-change', syncQuality);
   const decision = node('lab-decision-model');
-  decision.add(new Option('Lab default', ''));
+  decision.add(new Option(`Lab default · ${config.decisionModel}`, ''));
   for (const model of config.decisionModels) {
     const availability = model.available ? '' : model.provider === 'OpenCode Go' ? ' · requires a Go key' : ' · not configured';
-    const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input${availability}`, model.id);
+    const isDefault = model.id === config.decisionModel ? ' · default' : '';
+    const option = new Option(`${model.label} · ${model.provider} · $${model.input}/1M input${isDefault}${availability}`, model.id);
     option.disabled = !model.available;
     decision.add(option);
   }
   decision.addEventListener('change', labChanged);
   lab.addEventListener('decision-run', ({ detail: result }) => {
-    const line = node('lab-decision-run');
     const stats = result.decisionLab;
     const kind = result.checkPhotos ? 'Photo check' : 'Recognition';
-    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${result.vehicle} · ${Math.round(result.confidence * 100)}% confidence`);
-    const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)} s` : '';
-    const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ~${usd(stats.cost, 6)}`) : '';
-    line.textContent = `${kind}: ${outcome}${timing}${cost}`;
-    line.hidden = false;
+    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
+    const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)}s` : '';
+    const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ${usd(stats.cost)}`) : '';
+    labSummary.decision = `Dec ${outcome}${cost}${timing}`;
+    paintLabSummary();
+  });
+  // The studio dispatches this on the lab element itself for every render, so the image spend lands
+  // on the same line as the decision spend.
+  lab.addEventListener('image-run', (event) => {
+    const detail = event.detail;
+    if (!detail?.headers) return;
+    const run = {
+      model: decodeURIComponent(detail.headers.get('X-Pitlane-Model') ?? ''),
+      seconds: detail.headers.get('X-Pitlane-Seconds'),
+      cost: detail.headers.get('X-Pitlane-Cost-Usd'),
+      basis: detail.headers.get('X-Pitlane-Cost-Basis'),
+      quality: detail.headers.get('X-Pitlane-Quality')
+    };
+    lastRuns.set(detail.output, run);
+    const price = run.cost === null || run.cost === undefined ? 'cost n/a'
+      : run.basis === 'local' ? 'local'
+        : `~$${Number(run.cost).toFixed(4)}`;
+    const label = (RENDER_LABELS[detail.output] ?? detail.output).toLowerCase();
+    labSummary.image = `Img ${label} ${price}${run.quality ? ` · ${run.quality}` : ''}${run.seconds ? ` · ${run.seconds}s` : ''}`;
+    paintLabSummary();
   });
   showModelLab(lab);
 }
@@ -259,23 +314,8 @@ const runLine = (output, run) => {
   return `${RENDER_LABELS[output] ?? output.toUpperCase()} · ${model} · ${seconds} · ${price}`;
 };
 
-// The buttons show the number; the Copy log keeps it per render so two logs can be compared, and
-// the Model lab lists the image spend right under the decision line.
-document.addEventListener('image-run', ({ detail: { output, headers } }) => {
-  const run = {
-    model: decodeURIComponent(headers.get('X-Pitlane-Model') ?? ''),
-    seconds: headers.get('X-Pitlane-Seconds'),
-    cost: headers.get('X-Pitlane-Cost-Usd'),
-    basis: headers.get('X-Pitlane-Cost-Basis'),
-    quality: headers.get('X-Pitlane-Quality')
-  };
-  lastRuns.set(output, run);
-  const line = byId('lab-image-cost');
-  if (!line) return;
-  const price = run.cost === null ? 'cost n/a' : run.basis === 'local' ? 'local' : `~$${Number(run.cost).toFixed(4)}`;
-  line.textContent = `Image ${price}${run.quality ? ` · ${run.quality}` : ''}${run.seconds ? ` · ${run.seconds} s` : ''}`;
-  line.hidden = false;
-});
+// The buttons show the number; the Copy log keeps it per render so two logs can be compared. The
+// image spend for the Model lab line is written by the listener inside the lab panel itself.
 
 function buildText(renders) {
   const form = byId('build');

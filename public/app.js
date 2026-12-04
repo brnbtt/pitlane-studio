@@ -1770,6 +1770,25 @@ document.addEventListener('keydown', (event) => {
   stepHistory(key === 'y' || event.shiftKey ? 1 : -1);
 });
 
+// Render history can put a saved build back in the studio. It sets the same inputs a click sets and
+// fires one change, so it lands as a single undoable step and the summary follows.
+document.addEventListener('history-apply-build', (event) => {
+  const parts = event.detail?.parts;
+  if (!parts || rendering) return;
+  for (const category of categories) {
+    const key = parts[category.id];
+    if (key === undefined) continue;
+    const input = options.querySelector(`input[name="${category.id}"][value="${key.replace(/\+$/, '')}"]`);
+    if (input) input.checked = true;
+    if (category.toggle) {
+      const box = options.querySelector(`input[name="${toggleName(category)}"]`);
+      if (box) box.checked = key.endsWith('+');
+    }
+  }
+  lockProductParts();
+  options.dispatchEvent(new Event('change'));
+  event.detail.applied = true;
+});
 
 // Present shows the image alone, full screen; the corner button keeps the viewport tools.
 const viewport = byId('viewport');
@@ -1936,9 +1955,11 @@ build.addEventListener('submit', async (event) => {
     progress.saving();
     const blob = await response.blob();
     let historyIssue = '';
-
+    // The chosen parts travel with the render, so History can apply this exact build again.
     try {
-      await saveRender(blob, response.headers, { output, vehicle: String(request.get('vehicle')).trim() });
+      await saveRender(blob, response.headers, {
+        output, vehicle: String(request.get('vehicle')).trim(), parts: { ...parts },
+      });
     } catch {
       historyIssue = 'Could not save this render in history. Download it to keep a copy.';
     }
@@ -1964,7 +1985,7 @@ build.addEventListener('submit', async (event) => {
     release(previousSource);
     // Show what was just rendered; Compare stays one click away for a preview.
     showView(output);
-    lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers } }));
+    lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers }, bubbles: true }));
     // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
     message = historyIssue || (output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '');
   } catch (error) {

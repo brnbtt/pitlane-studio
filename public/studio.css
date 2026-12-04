@@ -959,9 +959,36 @@ details[open] > summary .chevron { rotate: 180deg; }
 .model-choice i { position: absolute; left: 0; bottom: 0; width: var(--odds); height: 3px; background: var(--accent); }
 :root[data-theme=light] .model-choice i { background: var(--accent-line); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
-.render-history-dialog { width: min(54rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
+.render-history-dialog {
+  /* A fixed frame: the dialog used to grow once the image decoded, and between entries, which made
+     the wheel and the scrollbar jump while scrolling the list. */
+  width: min(54rem, calc(100vw - 2rem));
+  height: min(46rem, calc(100dvh - 2rem));
+  overflow: auto;
+}
+.render-history-dialog[open] { display: flex; flex-direction: column; }
+.render-history-dialog .dialog-actions { margin-top: auto; }
+.render-history-dialog .dialog-actions .danger { margin-right: auto; color: var(--error); }
+.render-history-dialog .dialog-actions .danger:hover { border-color: var(--error); }
 .render-history-dialog select { width: 100%; }
-.render-history-dialog #render-history-image { display: block; width: 100%; height: auto; max-height: 55dvh; object-fit: contain; background: var(--paper); border-radius: 6px; }
+.render-history-dialog #render-history-entry {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+.render-history-dialog #render-history-image {
+  flex: 1;
+  min-height: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  background: var(--paper);
+  border-radius: 6px;
+}
 
 /* ---- Smaller screens --------------------------------------------------------------------- */
 

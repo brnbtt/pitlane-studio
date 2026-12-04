@@ -265,7 +265,10 @@
       <img id="render-history-image" alt="Saved studio render">
     </div>
     <div class="dialog-actions">
+      <button type="button" class="ghost-button danger" id="render-history-clear" hidden title="Delete every saved render in this browser"><svg class="icon"><use href="#i-trash"/></svg><span>Clear history</span></button>
       <a class="ghost-button" id="render-history-download" hidden><svg class="icon"><use href="#i-download"/></svg>Download PNG</a>
+      <button type="button" class="ghost-button" id="render-history-copy" hidden title="Copy this render and its build as one image, ready to paste"><svg class="icon"><use href="#i-copy"/></svg><span>Copy log</span></button>
+      <button type="button" class="ghost-button" id="render-history-apply" hidden title="Put this render's build back in the studio"><svg class="icon"><use href="#i-swap"/></svg><span>Apply build</span></button>
       <form method="dialog"><button type="submit" class="button secondary">Close</button></form>
     </div>
   </dialog>

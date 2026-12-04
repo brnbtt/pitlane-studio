@@ -1,3 +1,5 @@
+import { categories } from './catalog.js';
+
 const byId = (id) => document.getElementById(id);
 const dialog = byId('render-history');
 const status = byId('render-history-status');
@@ -6,11 +8,15 @@ const picker = byId('render-history-picker');
 const details = byId('render-history-details');
 const image = byId('render-history-image');
 const download = byId('render-history-download');
+const copyButton = byId('render-history-copy');
+const applyButton = byId('render-history-apply');
+const clearButton = byId('render-history-clear');
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 let database;
 let records = [];
 let imageUrl;
 let refreshId = 0;
+let selectNewest = false;
 
 function openHistory() {
   database ??= new Promise((resolve, reject) => {
@@ -35,16 +41,19 @@ async function historyRequest(mode, operate) {
   });
 }
 
-export async function saveRender(blob, headers, { output, vehicle }) {
+export async function saveRender(blob, headers, { output, vehicle, parts }) {
   const model = headers.get('X-Pitlane-Model');
   const costBasis = headers.get('X-Pitlane-Cost-Basis');
   await historyRequest('readwrite', (store) => store.add({
-    blob, output, vehicle, createdAt: Date.now(),
+    blob, output, vehicle, parts, createdAt: Date.now(),
     model: model ? decodeURIComponent(model) : '',
     seconds: headers.get('X-Pitlane-Seconds'),
     cost: headers.get('X-Pitlane-Cost-Usd'),
+    // GPT models take an effort setting; MAI and FLUX have none, so the header is absent there.
+    quality: headers.get('X-Pitlane-Quality'),
     outputOnly: costBasis === 'output-only', local: costBasis === 'local'
   }));
+  selectNewest = true;
   if (dialog.open) void refreshHistory();
 }
 
@@ -57,14 +66,121 @@ function clearImage() {
 
 const typeLabel = (record) => record.output === 'sheet' ? 'Final' : 'Preview';
 
+// The parts as the client reads them. A record stores the chosen values; the labels come from the
+// catalog. Renders saved before that keep their plain text, and one older still has neither, which
+// is a different thing from a stock build and is said differently in the log.
+function buildSummary(record) {
+  if (record.parts) {
+    return {
+      lines: categories.map((category) => {
+        const key = record.parts[category.id] ?? 'original';
+        const option = category.options.find(({ id }) => id === key.replace(/\+$/, ''));
+        if (!option) return null;
+        if (category.toggle && key.endsWith('+')) return `${category.label}: ${option.label} - ${category.toggle.label}`;
+        return option.id === 'original' ? null : `${category.label}: ${option.label}`;
+      }).filter(Boolean),
+      stored: true,
+    };
+  }
+  if (Array.isArray(record.build) && record.build.length) return { lines: record.build, stored: true };
+  return { lines: [], stored: false };
+}
+
+// One line per saved render: model with its effort, time and cost, the same reading the row above
+// the image gives.
+const costLine = (record) => {
+  const cost = record.local ? 'Local - no API charge'
+    : record.cost === null || record.cost === undefined ? 'Cost unavailable'
+      : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const model = `${record.model || 'Model unavailable'}${record.quality ? ` · ${record.quality} effort` : ''}`;
+  return [model, record.seconds ? `${record.seconds} s` : '', cost]
+    .filter(Boolean).join(' - ');
+};
+
+// The log pasted into a chat carries the render itself and the build, one image, no original photo.
+// The panel header already names the render, so the text block starts with the date.
+function logLines(record) {
+  const lines = [
+    dateFormat.format(record.createdAt),
+    costLine(record),
+    ''
+  ];
+  const summary = buildSummary(record);
+  const build = summary.lines.length ? summary.lines
+    : [summary.stored ? '(stock build, every part on Original)' : 'not stored with this render (saved before the build was kept)'];
+  lines.push('Build:', ...build.map((line) => `- ${line}`));
+  return lines;
+}
+
+async function composeLog(record) {
+  const bitmap = await createImageBitmap(record.blob);
+  const panelWidth = 960;
+  const panelHeight = Math.round(bitmap.height * panelWidth / bitmap.width);
+  const lines = logLines(record);
+  const pad = 24;
+  const headerHeight = 34;
+  const lineHeight = 30;
+  const canvas = document.createElement('canvas');
+  canvas.width = pad * 2 + panelWidth;
+  canvas.height = pad + headerHeight + panelHeight + pad + lines.length * lineHeight + pad;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#1a211f';
+  context.font = '600 22px system-ui, sans-serif';
+  context.fillText(`${typeLabel(record).toUpperCase()} #${record.id} - ${record.vehicle || 'Client car'}`, pad, pad + 22);
+  context.drawImage(bitmap, pad, pad + headerHeight, panelWidth, panelHeight);
+  context.font = '20px ui-monospace, Consolas, monospace';
+  lines.forEach((line, index) => context.fillText(line, pad, pad + headerHeight + panelHeight + pad + 22 + index * lineHeight));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('empty canvas'))), 'image/png'));
+}
+
+// The build as the form understands it. New renders store the chosen values; an older one only kept
+// the lines written on the log, so those are read back through the catalog labels.
+function partsFrom(record) {
+  if (record.parts) return record.parts;
+  if (!Array.isArray(record.build) || !record.build.length) return null;
+  const parts = {};
+  for (const line of record.build) {
+    const at = line.indexOf(': ');
+    if (at < 0) continue;
+    const category = categories.find((entry) => entry.label === line.slice(0, at));
+    if (!category) continue;
+    const value = line.slice(at + 2);
+    const option = category.options.find((entry) => value === entry.label
+      || (category.toggle && value === `${entry.label} - ${category.toggle.label}`));
+    if (!option) continue;
+    parts[category.id] = option.id + (category.toggle && value !== option.label ? '+' : '');
+  }
+  return Object.keys(parts).length ? parts : null;
+}
+
+// The build of the newest render, for the dev page's "Apply last build" button.
+export async function latestBuild() {
+  const saved = await historyRequest('readonly', (store) => store.getAll());
+  const newest = saved[saved.length - 1];
+  return newest ? partsFrom(newest) : null;
+}
+
+// The build alone, as text: the lines the client can paste into a message or a spreadsheet.
+const flashTimers = new WeakMap();
+const defaultLabels = new WeakMap([[copyButton, 'Copy log'], [applyButton, 'Apply build'], [clearButton, 'Clear history']]);
+function flash(button, label) {
+  const span = button.querySelector('span');
+  span.textContent = label;
+  clearTimeout(flashTimers.get(button));
+  flashTimers.set(button, setTimeout(() => { span.textContent = defaultLabels.get(button); }, 2000));
+}
+
 function showEntry() {
   clearImage();
   const record = records.find(({ id }) => String(id) === picker.value);
   entry.hidden = download.hidden = !record;
+  copyButton.hidden = applyButton.hidden = clearButton.hidden = !records.length;
   if (!record) return;
   const cost = record.local ? 'Local · no API charge' : record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
   const time = record.seconds === null ? '' : ` · ${record.seconds} s`;
-  details.textContent = `${record.model || 'Model unavailable'}${time} · ${cost}`;
+  details.textContent = `${record.model || 'Model unavailable'}${record.quality ? ` · ${record.quality} effort` : ''}${time} · ${cost}`;
   imageUrl = URL.createObjectURL(record.blob);
   image.src = imageUrl;
   download.href = imageUrl;
@@ -79,9 +195,13 @@ async function refreshHistory() {
     records = saved.reverse();
     const selected = picker.value;
     picker.replaceChildren(...records.map((record) => new Option(
-      `${typeLabel(record)} · ${record.vehicle || 'Client car'} · ${dateFormat.format(record.createdAt)}`, record.id
+      `#${record.id} · ${typeLabel(record)} · ${record.vehicle || 'Client car'} · ${dateFormat.format(record.createdAt)}`, record.id
     )));
-    if (records.some(({ id: key }) => String(key) === selected)) picker.value = selected;
+    // A render saved while the dialog is open becomes the one on screen, so the log shown is the
+    // render that was just made instead of whatever was selected before.
+    if (selectNewest && records.length) picker.value = records[0].id;
+    else if (records.some(({ id: key }) => String(key) === selected)) picker.value = selected;
+    selectNewest = false;
     showEntry();
     status.textContent = records.length ? 'Saved in this browser.' : 'No renders saved yet. Generate a preview or final to start your history.';
   } catch {
@@ -96,10 +216,90 @@ byId('open-render-history').addEventListener('click', () => {
   void refreshHistory();
 });
 picker.addEventListener('change', showEntry);
+// The wheel steps through saved renders without clicking the select first. One entry per notch:
+// Chrome sends about 100 px, or 3 lines, for one, so the deltas are summed before stepping. At
+// either end the dialog keeps its own scrolling, so the pointer over the last entry is not a dead
+// zone.
+let wheelStep = 0;
+picker.addEventListener('wheel', (event) => {
+  if (event.ctrlKey || event.metaKey || !picker.options.length) return;
+  const edge = picker.selectedIndex + (event.deltaY > 0 ? 1 : -1);
+  if (edge < 0 || edge >= picker.options.length) {
+    wheelStep = 0;
+    return;
+  }
+  event.preventDefault();
+  wheelStep += event.deltaY;
+  if (Math.abs(wheelStep) < (event.deltaMode === 1 ? 3 : 100)) return;
+  picker.selectedIndex += Math.sign(wheelStep);
+  wheelStep = 0;
+  picker.dispatchEvent(new Event('change'));
+}, { passive: false });
+copyButton.addEventListener('click', async () => {
+  if (!records.length) {
+    flash(copyButton, 'Nothing saved');
+    return;
+  }
+  const record = records.find(({ id }) => String(id) === picker.value) ?? records[0];
+  // The clipboard write starts inside the click, with the promise already in hand, so the browser
+  // keeps the permission. Image only: with a text copy alongside, chat inputs paste the text and
+  // drop the picture, and the build is written on the picture already.
+  const png = composeLog(record);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    flash(copyButton, 'Log copied');
+  } catch {
+    // Clipboard blocked: save the same image so it can be dragged into the chat.
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await png);
+    link.download = `pitlane-log-${record.id}.png`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    flash(copyButton, 'Saved as PNG');
+  }
+});
+applyButton.addEventListener('click', () => {
+  const record = records.find(({ id }) => String(id) === picker.value) ?? records[0];
+  const parts = record ? partsFrom(record) : null;
+  if (!parts) {
+    flash(applyButton, 'No build saved');
+    return;
+  }
+  // The studio answers by marking the detail, so a page still running older code says so instead of
+  // closing the dialog as if the build had been applied.
+  const detail = { parts, applied: false };
+  document.dispatchEvent(new CustomEvent('history-apply-build', { detail }));
+  if (!detail.applied) {
+    flash(applyButton, 'Reload the page');
+    return;
+  }
+  flash(applyButton, 'Build applied');
+});
+// Clearing is the one action here that throws work away, so it takes two presses: the first arms
+// it, the second inside 2.5 s deletes every saved render in this browser.
+let clearArmedAt = 0;
+clearButton.addEventListener('click', async () => {
+  if (!records.length) return;
+  const now = Date.now();
+  if (now - clearArmedAt > 2500) {
+    clearArmedAt = now;
+    flash(clearButton, 'Press again to clear');
+    return;
+  }
+  clearArmedAt = 0;
+  try {
+    await historyRequest('readwrite', (store) => store.clear());
+  } catch {
+    flash(clearButton, 'Could not clear');
+    return;
+  }
+  selectNewest = false;
+  void refreshHistory();
+});
 dialog.addEventListener('close', () => {
   refreshId += 1;
   records = [];
   picker.replaceChildren();
   clearImage();
-  entry.hidden = download.hidden = true;
+  entry.hidden = download.hidden = copyButton.hidden = applyButton.hidden = clearButton.hidden = true;
 });
