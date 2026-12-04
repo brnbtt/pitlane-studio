@@ -595,10 +595,7 @@ resetGroup.addEventListener('click', () => {
 
 // Picking an option sums the row up and opens the next part of the group, like a guided build;
 // after the last part of a tab, the build moves on to the next tab.
-panels.addEventListener('change', (event) => {
-  if (!event.isTrusted || event.target.type !== 'radio') return;
-  const panel = event.target.closest('details.part');
-  if (!panel) return;
+function advanceFrom(panel) {
   panel.open = false;
   const rows = [...panels.querySelectorAll(`details.part[data-group="${panel.dataset.group}"]`)];
   const next = rows[rows.indexOf(panel) + 1];
@@ -611,7 +608,30 @@ panels.addEventListener('change', (event) => {
   if (!nextGroup) return;
   showGroup(nextGroup.id, { advance: true });
   requestAnimationFrame(() => panels.scrollTo({ top: 0 }));
+}
 
+panels.addEventListener('change', (event) => {
+  if (!event.isTrusted || event.target.type !== 'radio') return;
+  const panel = event.target.closest('details.part');
+  if (panel) advanceFrom(panel);
+});
+
+// A radio fires no change when the card pressed is already the choice, which left a fresh row open
+// on its preselected Original. Remember the state before the press so that card advances too,
+// whether it is pressed with the mouse or the keyboard.
+let choiceWasChosen = false;
+const rememberChoice = (event) => {
+  const input = event.target.closest?.('.choice')?.querySelector('input[type=radio]');
+  choiceWasChosen = Boolean(input?.checked);
+};
+panels.addEventListener('pointerdown', rememberChoice);
+panels.addEventListener('keydown', rememberChoice);
+panels.addEventListener('click', (event) => {
+  if (!event.isTrusted || !choiceWasChosen) return;
+  const input = event.target.closest?.('.choice')?.querySelector('input[type=radio]');
+  if (!input?.checked) return;
+  const panel = input.closest('details.part');
+  if (panel) advanceFrom(panel);
 });
 
 // A toggle reads as part of its category ("Roof · Gloss black"), never as a separate part. The
@@ -1060,8 +1080,8 @@ function updateVehicleTools() {
   if (!photo) byId('vehicle-suggestions').hidden = true;
 }
 
-// One tile per photo: picking a tile makes it the main (preview) photo; each tile also carries
-// its camera angle (Four views) and a remove button. An add tile closes the grid.
+// One tile per photo: picking a tile makes it the main (preview) photo; each tile also carries its
+// camera angle (Four views) and a remove button. An add tile closes the grid.
 function updateReferenceList() {
   byId('final-views').hidden = photos.length < 1;
   const tiles = photos.map((file, index) => {
