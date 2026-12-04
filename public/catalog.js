@@ -109,8 +109,8 @@ export const categories = [
       { id: 'five-spoke', label: 'Five-spoke' },
       { id: 'ten-spoke', label: 'Ten-spoke' },
       { id: 'y-spoke', label: 'Y-spoke' },
-      { id: 'mesh', label: 'Mesh' },
-      { id: 'turbofan', label: 'Turbofan' },
+      { id: 'star-spoke', label: 'Star' },
+      { id: 'twin-spoke', label: 'Twin' },
       { id: 'deep-dish', label: 'Deep dish' }
     ]
   },
@@ -127,12 +127,24 @@ export const categories = [
     ]
   },
   {
-    id: 'size', group: 'wheels', tab: 'Size', label: 'Wheel size',
+    id: 'size', group: 'wheels', tab: 'Tire', label: 'Tire size',
+    // The Brazilian way of naming a tire: section width in mm over the aspect ratio, as in 205/55.
+    // The rim is its own row below. 195/65 is tall and soft, 225/40 is a low profile.
     options: [
       { id: 'original', label: 'Original' },
-      { id: 'plus1', label: '+1 inch' },
-      { id: 'plus2', label: '+2 inch' },
-      { id: 'plus3', label: '+3 inch' }
+      { id: '195-65', label: '195/65' },
+      { id: '205-55', label: '205/55' },
+      { id: '225-40', label: '225/40' }
+    ]
+  },
+  {
+    id: 'diameter', group: 'wheels', tab: 'Rim', label: 'Wheel diameter',
+    // "Aro" is how the rim is named in Brazil: bead-to-bead inches, no aspect ratio.
+    options: [
+      { id: 'original', label: 'Original' },
+      { id: 'd16', label: 'Aro 16', brief: '16-inch rim' },
+      { id: 'd17', label: 'Aro 17', brief: '17-inch rim' },
+      { id: 'd18', label: 'Aro 18', brief: '18-inch rim' }
     ]
   },
   {

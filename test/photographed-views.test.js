@@ -168,7 +168,7 @@ test('a build summary opens the prompt and is checked again before the checklist
   assert.equal(prompt.split(summary).length - 1, 2, 'the summary is sent at the start and in the final check');
   assert.ok(prompt.indexOf('compare the image with the build one line at a time') < prompt.indexOf('Before finishing, check that nothing of the original surroundings'));
   const kept = prompt.match(/^Kept exactly as photographed: (.*)\.$/m)[1].split(', ');
-  assert.ok(kept.includes('Wheel size') && kept.includes('Rear diffuser') && kept.includes('Paint finish'));
+  assert.ok(kept.includes('Tire size') && kept.includes('Wheel diameter') && kept.includes('Rear diffuser') && kept.includes('Paint finish'));
   assert.ok(!kept.includes('Body color') && !kept.includes('Window tint') && !kept.includes('Rear spoiler'));
 
   // A product is named by its image position in the summary too.
@@ -176,38 +176,51 @@ test('a build summary opens the prompt and is checked again before the checklist
   assert.ok(product.prompt.includes("- Hood: the client's product shown in the last image"));
 });
 
-test('a wheel design and its size travel as one instruction, and the original size is stated explicitly', async () => {
+test('a wheel design, the tire size and the rim diameter travel as one instruction', async () => {
   const prompt = async (fields) => (await captureRender([['photo', 'red']], 'preview', [], { paint: 'original', ...fields })).edit.prompt;
   const numbered = (text) => text.match(/^\d+\. .*$/gm).filter((line) => !line.includes(KEEP_TINT));
 
-  // New design, original size: one instruction that pins the photographed size.
-  const designOnly = await prompt({ wheels: 'mesh' });
+  // New design, both size rows on Original: one instruction that pins the photographed wheel.
+  const designOnly = await prompt({ wheels: 'star-spoke' });
   assert.ok(designOnly.includes("The tire's outer diameter always stays exactly as photographed"), 'the shared rule anchors size to the photo');
   assert.ok(designOnly.includes('Never enlarge the wheels for a sportier look.'));
   assert.deepEqual(numbered(designOnly).length, 1);
-  assert.ok(numbered(designOnly)[0].startsWith('1. Replace the face of every wheel with a new cross-spoke mesh design'));
-  assert.ok(numbered(designOnly)[0].includes('Size: exactly the photographed wheel size. Copy the photographed tire'), 'the original size is said in the same instruction');
+  assert.ok(numbered(designOnly)[0].startsWith('1. Replace the face of every wheel with a new star-spoke design'));
+  assert.ok(numbered(designOnly)[0].includes('Tire size: exactly the photographed tire'), 'the tire is pinned in the same instruction');
+  assert.ok(numbered(designOnly)[0].includes('Wheel diameter: exactly the photographed rim diameter'), 'the rim is pinned in the same instruction');
+  assert.ok(numbered(designOnly)[0].includes('Change only the wheel'), 'a design on the photographed sizes scopes the change to the rim face');
+  assert.ok(numbered(designOnly)[0].includes('not one pixel of it moves'), 'and says the tire must come back untouched');
 
-  // Size only: the photographed design is kept on the larger rim.
-  const sizeOnly = await prompt({ size: 'plus1' });
-  assert.deepEqual(numbered(sizeOnly).length, 1);
-  assert.ok(numbered(sizeOnly)[0].includes('Size: a rim one inch larger than photographed, for example from 16 to 17 inches.'));
-  assert.ok(numbered(sizeOnly)[0].includes('Keep the photographed wheel design on the larger rim'));
-  assert.ok(!sizeOnly.includes('Copy the photographed tire'), 'the original-size wording is not sent with a new size');
+  // Tire only: the photographed design and rim are kept.
+  const tireOnly = await prompt({ size: '205-55' });
+  assert.deepEqual(numbered(tireOnly).length, 1);
+  assert.ok(numbered(tireOnly)[0].includes('Tire size: 205/55'));
+  assert.ok(numbered(tireOnly)[0].includes('Wheel diameter: exactly the photographed rim diameter'));
+  assert.ok(numbered(tireOnly)[0].includes('Keep the photographed wheel design'));
+  assert.ok(!tireOnly.includes('Tire size: exactly the photographed tire'), 'the original-tire wording is not sent with a new size');
+  assert.ok(!tireOnly.includes('not one pixel of it moves'), 'a new tire size must not claim the tire is untouched');
 
-  // Design, size and finish: design and size merge, the finish stays its own change, and the count follows.
-  const full = await prompt({ wheels: 'five-spoke', size: 'plus2', rim: 'white' });
-  assert.ok(full.includes('Apply every numbered change below (3 in total)'), 'design and size, finish, and the kept tint');
+  // Rim only: the photographed tire and design are kept.
+  const rimOnly = await prompt({ diameter: 'd17' });
+  assert.deepEqual(numbered(rimOnly).length, 1);
+  assert.ok(numbered(rimOnly)[0].includes('Wheel diameter: 17-inch rims (Aro 17)'));
+  assert.ok(numbered(rimOnly)[0].includes('Tire size: exactly the photographed tire'));
+  assert.ok(numbered(rimOnly)[0].includes('Keep the photographed wheel design'));
+
+  // Design, both sizes and finish: three numbered changes, the wheel parts merged into one.
+  const full = await prompt({ wheels: 'five-spoke', size: '225-40', diameter: 'd18', rim: 'white' });
+  assert.ok(full.includes('Apply every numbered change below (3 in total)'), 'design with both sizes, finish, and the kept tint');
   assert.deepEqual(numbered(full).map((line) => line.slice(0, 3)), ['1. ', '2. ']);
-  assert.ok(numbered(full)[0].includes('new forged five-spoke design') && numbered(full)[0].includes('a rim two inches larger'));
+  assert.ok(numbered(full)[0].includes('new forged five-spoke design') && numbered(full)[0].includes('Tire size: 225/40') && numbered(full)[0].includes('Wheel diameter: 18-inch rims (Aro 18)'));
   assert.ok(!full.includes('Keep the photographed wheel design'), 'a new design is not overridden by the keep-design wording');
 
-  // The three steps read as three different looks.
-  const steps = { plus1: ['about 85%', 'A modest street upgrade'], plus2: ['about 70%', 'a sporty low-profile tire'], plus3: ['about 55%', 'a thin, aggressive low-profile tire'] };
-  for (const [size, phrases] of Object.entries(steps)) {
+  // Each tire size is named as it is written on the sidewall, with its width and aspect ratio.
+  const sizes = { '195-65': ['195 mm', '65%'], '205-55': ['205 mm', '55%'], '225-40': ['225 mm', '40%'] };
+  for (const [size, phrases] of Object.entries(sizes)) {
     const text = await prompt({ size });
-    for (const phrase of phrases) assert.ok(text.includes(phrase), `${size}: ${phrase}`);
-    assert.ok(text.includes('so the whole wheel and tire is the same size as before'), `${size} keeps the outer diameter`);
+    const label = size.replace('-', '/');
+    assert.ok(text.includes(`Tire size: ${label}`), `${label} is named as written on the sidewall`);
+    for (const phrase of phrases) assert.ok(text.includes(phrase), `${label}: ${phrase}`);
   }
 });
 
@@ -224,7 +237,7 @@ test('a wheel design drawing goes last, is named in the wheel instruction, and n
   // A drawing without a new design is refused; with one, it stays last even with bundled references.
   assert.equal(await failure(await render([['photo', 'red'], ['design', 'green']], 'preview')), '400 A wheel design drawing needs a new wheel design.');
   const sixImages = [['photo', 'red'], ['angle', 'blue'], ['angle', 'white'], ['angle', 'black'], ['layout', 'green'], ['design', 'gray']];
-  const { edit: bundled } = await captureRender(sixImages, 'sheet', [], { wheels: 'mesh' });
+  const { edit: bundled } = await captureRender(sixImages, 'sheet', [], { wheels: 'star-spoke' });
   assert.equal(bundled.images.length, 5);
   assert.equal(bundled.images.at(-1).color, '808080');
   assert.ok(bundled.prompt.includes('Input image 4 is a detail-only sheet'));
@@ -238,7 +251,7 @@ test('a product photo goes last, takes its part\'s place in the list, and needs 
   assert.deepEqual(edit.images.map((image) => image.color), ['ff0000', '0000ff', '00ff00'], 'the product photo follows the photos');
   const lines = numbered(edit.prompt);
   assert.ok(lines[0].startsWith('1. The last image is a product photo of the exact wheel the client chose.'));
-  assert.ok(lines[0].includes('Size: exactly the photographed wheel size.'), 'the product wheel keeps the photographed size');
+  assert.ok(lines[0].includes('Tire size: exactly the photographed tire'), 'the product wheel keeps the photographed size');
   assert.ok(!edit.prompt.includes('flat drawing'), 'a product is not described as a drawing');
   assert.ok(lines.some((line) => line.includes('satin bronze')), 'a chosen finish still applies on top of the product');
   assert.ok(edit.prompt.includes('a wheel design drawing or a product photo when a numbered change says so'));
@@ -251,11 +264,11 @@ test('a product photo goes last, takes its part\'s place in the list, and needs 
   assert.ok(spoilerLines[1].includes('Make the rear spoiler gloss black'));
 
   // A product alone is a change, but it contradicts a catalog choice for the same part.
-  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { paint: 'original', wheels: 'mesh', 'product-part': 'wheels' })),
+  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { paint: 'original', wheels: 'star-spoke', 'product-part': 'wheels' })),
     '400 Your product replaces the wheel design. Set it to Original.');
   assert.equal(await failure(await render([['photo', 'red'], ['product', 'green']], 'preview', [], { 'product-part': 'paint' })),
     '400 Choose which part your product replaces.');
-  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green'], ['design', 'gray']], 'preview', [], { wheels: 'mesh', 'product-part': 'spoiler' })),
+  assert.equal(await failure(await render([['photo', 'red'], ['product', 'green'], ['design', 'gray']], 'preview', [], { wheels: 'star-spoke', 'product-part': 'spoiler' })),
     '400 Send either a wheel design drawing or a product image, not both.');
 });
 

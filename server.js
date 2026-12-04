@@ -191,24 +191,34 @@ function describeVehicle(form, { BODY_STYLES, MAX_VEHICLE_NAME }) {
   return lines.join(' ');
 }
 
-// A new wheel design and the wheel size become one instruction, so the model always reads a design
-// together with its size: a new design on the photographed size says so explicitly (the model
-// otherwise drifts to bigger, lower-profile wheels), and a size change without a new design keeps
-// the photographed design. Every other change stays one instruction per section.
+// A new wheel design, the tire size and the rim diameter become one instruction, so the model
+// always reads a design together with the size it sits on: a design on the photographed size says
+// so explicitly (the model otherwise drifts to bigger, lower-profile wheels), and a size change
+// without a new design keeps the photographed design. Both size rows are always stated, so an
+// untouched row is pinned to the photograph instead of being left to drift. Every other change
+// stays one instruction per section.
 function groupWheelChanges(edits, text, hasDesignDrawing) {
   // A product photo of a wheel is the new design, so it joins the size like a catalog design.
   const design = edits.find((heading) => heading.startsWith('wheels.') || heading === 'product.wheels');
   const size = edits.find((heading) => heading.startsWith('size.'));
-  const wheel = !design && !size ? null : [
+  const diameter = edits.find((heading) => heading.startsWith('diameter.'));
+  // A design on both photographed sizes gets the strongest possible scoping: only the rim's face
+  // may change, and the tire must come back untouched.
+  const faceOnly = design && !size && !diameter;
+  const wheel = !design && !size && !diameter ? null : [
     design && text(design),
     design && hasDesignDrawing && text('wheels.reference'),
     text(size ?? 'size.original'),
+    text(diameter ?? 'diameter.original'),
+    // Last in the instruction, where the model reads it just before drawing: the strongest scoping
+    // of the whole change.
+    faceOnly && text('wheels.face-only'),
     !design && text('size.keep-design')
   ].filter(Boolean).join(' ');
   const changes = [];
   let wheelPlaced = false;
   for (const heading of edits) {
-    if (heading !== design && heading !== size) changes.push(text(heading));
+    if (heading !== design && heading !== size && heading !== diameter) changes.push(text(heading));
     else if (!wheelPlaced) {
       changes.push(wheel);
       wheelPlaced = true;
