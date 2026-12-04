@@ -221,7 +221,7 @@ export const categories = [
     ]
   },
   {
-    id: 'exhaust', group: 'kit', tab: 'Exhaust', label: 'Exhaust tips', rearOnly: true,
+    id: 'exhaust', group: 'kit', tab: 'Exhaust', label: 'Exhaust tips', rearOnly: true, rearFaceOnly: true,
     options: [
       { id: 'original', label: 'Original' },
       { id: 'dual', label: 'Dual round' },

@@ -162,7 +162,7 @@ test('a build summary opens the prompt and is checked again before the checklist
     '- Wheel design: Ten-spoke',
     '- Wheel finish: Gloss black (#1f2124)',
     '- Rear spoiler: GT wing, gloss black',
-    '- Exhaust tips: Quad round, at the rear bumper only, wherever the rear bumper is visible'
+    '- Exhaust tips: Quad round, at the rear bumper only, wherever the rear face of the bumper is visible'
   ].join('\n');
   assert.ok(prompt.startsWith('You are editing photographs of one car to show a custom build.'), 'the summary opens the prompt');
   assert.equal(prompt.split(summary).length - 1, 2, 'the summary is sent at the start and in the final check');
@@ -441,6 +441,16 @@ test('rear-only parts are optional and anchored to the rear bumper, never forced
   assert.deepEqual(rearOnly.match(/^\d+\. .*$/gm).map((line) => line.slice(0, 40)), [`1. ${KEEP_TINT}`.slice(0, 40)], 'only the kept tint is numbered');
   assert.ok(!rearOnly.includes('- Keep the window tint'), 'the kept tint is not in the optional block');
   assert.ok(rearOnly.includes('Fit four round polished stainless tips there'));
+  // When the studio knows no view shows the rear face, the parts are not offered at all: naming them
+  // is what made the model place them somewhere visible. The diffuser is not gated: its corner can
+  // still be seen under the bumper in a three-quarter view.
+  const noRear = await prompt({ exhaust: 'dual', diffuser: 'street', 'rear-visible': 'off' });
+  assert.ok(!noRear.includes('Exhaust tips exist only'), 'a hidden rear leaves the exhaust out of the prompt');
+  assert.ok(noRear.includes('A diffuser sits only under the rear bumper'), 'the diffuser is still asked for');
+  assert.ok(!noRear.includes('- Exhaust tips:'), 'the build summary does not mention the exhaust');
+  assert.ok(noRear.includes('- Rear diffuser:'), 'the build summary still lists the diffuser');
+  assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { paint: 'original', exhaust: 'dual', 'rear-visible': 'off' })),
+    '400 No visible change: exhaust tips sit on the rear, and no view in this render shows it.');
 });
 
 test('a four-view final places each photo at its angle and asks for every other angle once', async () => {

@@ -238,6 +238,13 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   // shows the rear, a required part gets placed somewhere visible, such as a front fog light.
   const edits = [];
   const rearEdits = [];
+  // `rearOnly` parts live on the rear, but only the exhaust sits on the rear bumper's rear face: a
+  // front three-quarter view can still show the diffuser's corner under the bumper, so the diffuser
+  // is sent as usual and the model draws the visible portion. When no view can show that face, the
+  // exhaust is dropped from the prompt instead of being offered as optional: a part the model is
+  // told about gets placed somewhere visible, and that is worse than not showing it.
+  const rearHidden = form.get('rear-visible') === 'off';
+  const hiddenRear = new Set();
   // The build summary restates the whole build in a few short lines at the start and the end of the
   // prompt: one line per changed part, and the parts kept as photographed, so none is forgotten,
   // swapped for a similar option or moved to another place on the car.
@@ -255,25 +262,36 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     const product = products.find(({ part }) => part.category === category.id);
     if (product) {
       if (option.id !== 'original') throw new RequestError(400, `Your product replaces the ${category.label.toLowerCase()}. Set it to Original.`);
-      (category.rearOnly ? rearEdits : edits).push(`product.${product.part.id}`);
+      if (category.rearFaceOnly && rearHidden) hiddenRear.add(category.label.toLowerCase());
+      else (category.rearOnly ? rearEdits : edits).push(`product.${product.part.id}`);
     }
-    if (option.id !== 'original') (category.rearOnly ? rearEdits : edits).push(`${category.id}.${option.id}`);
+    if (option.id !== 'original') {
+      if (category.rearFaceOnly && rearHidden) hiddenRear.add(category.label.toLowerCase());
+      else (category.rearOnly ? rearEdits : edits).push(`${category.id}.${option.id}`);
+    }
     const toggled = category.toggle && form.get(`${category.id}-${category.toggle.id}`) === 'on';
     if (toggled) edits.push(`${category.id}.${category.toggle.id}`);
     const picks = [];
     if (product) picks.push(`the client's product shown in ${FROM_END[product.fromEnd].replace(/^The/, 'the')}`);
     if (option.id !== 'original') picks.push(`${option.brief ?? option.label}${option.hex ? ` (${option.hex})` : ''}`);
     if (toggled) picks.push(category.toggle.label.toLowerCase());
-    if (picks.length) {
-      const where = category.rearOnly ? ', at the rear bumper only, wherever the rear bumper is visible' : '';
+    if (picks.length && !(category.rearFaceOnly && rearHidden)) {
+      const where = category.rearOnly ? ', at the rear bumper only, wherever the rear face of the bumper is visible' : '';
       summary.push(`- ${category.label}: ${picks.join(', ')}${where}`);
+    } else if (picks.length) {
+      // Chosen but not shown in this render: no line, so the model has nothing to place.
     } else if (category.id === 'tint') {
       summary.push(`- ${category.label}: keep exactly the photographed shade on every window`);
     } else {
       unchanged.push(category.label);
     }
   }
-  if (!edits.length && !rearEdits.length) throw new RequestError(400, 'Choose at least one change to render.');
+  if (!edits.length && !rearEdits.length) {
+    if (hiddenRear.size) {
+      throw new RequestError(400, `No visible change: ${[...hiddenRear].join(' and ')} sit on the rear, and no view in this render shows it.`);
+    }
+    throw new RequestError(400, 'Choose at least one change to render.');
+  }
   if (hasDesignDrawing && !edits.some((heading) => heading.startsWith('wheels.'))) {
     throw new RequestError(400, 'A wheel design drawing needs a new wheel design.');
   }

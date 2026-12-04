@@ -1155,6 +1155,18 @@ function viewPlan() {
   return null;
 }
 
+// Which angles this render will show: the four-view panels when there is a plan, otherwise the angle
+// assigned to each photo. The studio then knows whether any view can show the rear bumper's face,
+// and the server drops the rear-only parts when none can.
+const REAR_ANGLES = new Set(['rear', 'rear34']);
+function shownAngles(plan) {
+  if (plan?.panels?.length) return plan.panels.map(({ angle }) => angle.id);
+  const files = [photo, ...references].filter(Boolean);
+  if (!files.length) return null;
+  assignDefaultAngles(files, angleChoice);
+  const chosen = files.map((file) => angleChoice.get(file)).filter(Boolean);
+  return chosen.length === files.length ? chosen : null;
+}
 
 // What the source sheet contains: null cells stay empty for the model to fill. A single photo
 // needs no sheet; it keeps its own proportions. Studio views have no sheet: the photos go as
@@ -1213,7 +1225,9 @@ function renderPanelPlan() {
   angleOptions.classList.toggle('four', four);
   for (const select of angleOptions.querySelectorAll('select')) {
     const file = photos[Number(select.dataset.file)];
-    select.hidden = !four;
+    // The angle decides whether a view can show the rear bumper, so it stays editable in every
+    // final mode, not only in Four views.
+    select.hidden = false;
     if (angleChoice.has(file)) select.value = angleChoice.get(file);
   }
   // One short line says what the final is; the highlighted notice appears only for a choice that is
@@ -1884,7 +1898,8 @@ build.addEventListener('submit', async (event) => {
     updateControls();
     const plan = output === 'sheet' ? viewPlan() : null;
     if (plan?.error) throw new Error(plan.error);
-
+    const shown = shownAngles(plan);
+    if (shown) request.set('rear-visible', shown.some((id) => REAR_ANGLES.has(id)) ? 'on' : 'off');
     const panels = output === 'sheet' ? sourcePanels(plan) : null;
     const angles = panels ? selectedAngles() : [];
     const layout = panels ? await createSourceLayout(panels) : null;
