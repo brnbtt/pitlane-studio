@@ -3,9 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c0d0f">
+  <meta name="theme-color" content="#141416">
   <title>Pitlane Studio — Design bay</title>
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/studio.css">
   <script>
     // Apply the saved or system theme before first paint to avoid a light flash.
@@ -81,9 +84,9 @@
       <section class="panel photos-panel" aria-labelledby="photos-title">
         <div class="panel-title">
           <h2 id="photos-title">Vehicle photos</h2>
-          <span class="count" id="photo-count">0 / 16</span>
+          <span class="count" id="photo-count">0 / 4</span>
         </div>
-        <p class="panel-sub" id="photo-detail">Up to 16 photos of the same car · JPG, PNG or WebP, 8 MB.</p>
+        <p class="panel-sub" id="photo-detail">Up to 4 photos of the same car. JPG, PNG or WebP, 8 MB.</p>
         <input type="file" id="photo" accept="image/jpeg,image/png,image/webp" class="visually-hidden" aria-describedby="photo-detail" multiple>
         <input type="file" id="more-photos" accept="image/jpeg,image/png,image/webp" class="visually-hidden" multiple>
         <div class="photo-grid" id="angle-options">
@@ -94,11 +97,11 @@
           <label for="photo" class="text-button" id="load-label" hidden>Replace all</label>
         </div>
         <!-- Shown with two or more photos: the final uses the client's photos, or a 2×2 sheet where the model draws the missing angles. -->
-        <fieldset class="final-views" id="final-views" hidden>
+        <fieldset class="final-views" id="final-views" disabled>
           <legend>Final layout</legend>
           <div class="segmented small" role="radiogroup" aria-label="Photos in the final">
             <label><input type="radio" name="plan" value="photos" checked><span>Your photos</span></label>
-            <label><input type="radio" name="plan" value="four"><span>Four views</span></label>
+            <label><input type="radio" name="plan" value="four"><span>Fill views</span></label>
             <label><input type="radio" name="plan" value="studio"><span>Studio views</span></label>
           </div>
           <p class="muted" id="views-help"></p>
@@ -178,7 +181,7 @@
 
       <section class="panel summary-panel" aria-labelledby="summary-title">
         <div class="panel-title">
-          <h2 id="summary-title">Build summary <span class="muted" id="summary-empty">· Stock</span></h2>
+          <h2 id="summary-title">Build summary <span class="muted" id="summary-empty">Stock — no parts fitted</span></h2>
           <div class="summary-actions">
             <button type="button" class="link-button" id="copy-build" hidden><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button>
             <button type="button" class="link-button accent" id="summary-all" aria-expanded="false" hidden><span>View all</span><svg class="icon"><use href="#i-chevron-right"/></svg></button>
@@ -218,11 +221,11 @@
           <div class="render-actions">
             <button type="submit" id="render" value="preview" disabled>
               <span class="label"><svg class="icon"><use href="#i-bolt"/></svg><span id="render-label">Quick preview</span></span>
-              <small>Same angle · fast model</small>
+              <small>Fast model</small>
             </button>
             <button type="submit" id="render-sheet" value="sheet" disabled>
               <span class="label"><svg class="icon"><use href="#i-sparkle"/></svg><span id="sheet-label">Generate final</span></span>
-              <small>High quality · 1920 × 1080</small>
+              <small>High quality</small>
             </button>
           </div>
           <div class="engine-progress render-progress" id="render-progress" hidden>
@@ -232,7 +235,7 @@
             </div>
             <progress id="render-progress-bar" aria-label="Image generation progress"></progress>
           </div>
-          <p class="help" id="render-help" role="status">Checking render engine…</p>
+          <p class="help" id="render-help" role="status"></p>
         </div>
       </form>
       <form id="foundry-access-form"></form>

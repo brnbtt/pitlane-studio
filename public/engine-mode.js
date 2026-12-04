@@ -95,7 +95,7 @@ export function createEngineMode(onChange) {
     retry.textContent = localError ? 'Check setup' : local?.state === 'missing' ? 'Download and set up' : 'Retry setup';
     if (installing && !localRequest) poll = setTimeout(syncLocal, 1500);
     const label = ready ? 'Local ready' : installing || localRequest?.setup ? 'Local setup' : !local && !localError ? 'Checking Local…' : 'Local unavailable';
-    return { ready, recognition: ready, acceptsWebp: true, label, message };
+    return { ready, recognition: ready, acceptsWebp: true, label, message: !local && !localError ? '' : message };
   }
 
   function showFoundry() {
@@ -109,7 +109,9 @@ export function createEngineMode(onChange) {
       ? 'Request Foundry approval to enable vehicle recognition. Your image service is configured separately.'
       : accessMessages[access?.state];
     const panelMessage = foundryError || accessMessage || '';
-    const message = panelMessage || foundry?.setupMessage || (foundry ? 'Foundry rendering is unavailable.' : 'Checking Foundry…');
+    // While the first status check runs the top bar already says "Checking Foundry…"; the line under
+    // the render buttons stays empty instead of flashing the same words.
+    const message = panelMessage || foundry?.setupMessage || (foundry ? 'Foundry rendering is unavailable.' : '');
     foundryPanel.hidden = !panelMessage;
     text('foundry-access-message', panelMessage);
     byId('foundry-request-id').hidden = !access?.requestId;

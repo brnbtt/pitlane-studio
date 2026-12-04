@@ -3,6 +3,10 @@
 export const MAX_PHOTO_BYTES = 8_000_000;
 export const MAX_GPT_EDIT_IMAGES = 16;
 export const MAX_REFERENCE_PHOTOS = MAX_GPT_EDIT_IMAGES - 1;
+// Photos of the client's car the design bay accepts. The final shows at most four panels, so a fifth
+// photo would only be a reference that costs input and lets the model mix details between shots.
+// The server keeps the wider MAX_REFERENCE_PHOTOS cap for the model's own input limit.
+export const MAX_CAR_PHOTOS = 4;
 export const MAX_DECISION_PHOTOS = 4;
 // Default input cap for MAI, FLUX through the relay, and the local runtime.
 export const MAX_EDIT_IMAGES = 5;

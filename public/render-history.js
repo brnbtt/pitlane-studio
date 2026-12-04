@@ -92,7 +92,7 @@ const costLine = (record) => {
   const cost = record.local ? 'Local - no API charge'
     : record.cost === null || record.cost === undefined ? 'Cost unavailable'
       : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
-  const model = `${record.model || 'Model unavailable'}${record.quality ? ` · ${record.quality} effort` : ''}`;
+  const model = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} effort` : ''}`;
   return [model, record.seconds ? `${record.seconds} s` : '', cost]
     .filter(Boolean).join(' - ');
 };
@@ -178,9 +178,9 @@ function showEntry() {
   entry.hidden = download.hidden = !record;
   copyButton.hidden = applyButton.hidden = clearButton.hidden = !records.length;
   if (!record) return;
-  const cost = record.local ? 'Local · no API charge' : record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
-  const time = record.seconds === null ? '' : ` · ${record.seconds} s`;
-  details.textContent = `${record.model || 'Model unavailable'}${record.quality ? ` · ${record.quality} effort` : ''}${time} · ${cost}`;
+  const cost = record.local ? 'Local, no API charge' : record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const time = record.seconds === null ? '' : `, ${record.seconds} s`;
+  details.textContent = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} effort` : ''}${time}, ${cost}`;
   imageUrl = URL.createObjectURL(record.blob);
   image.src = imageUrl;
   download.href = imageUrl;
@@ -195,7 +195,7 @@ async function refreshHistory() {
     records = saved.reverse();
     const selected = picker.value;
     picker.replaceChildren(...records.map((record) => new Option(
-      `#${record.id} · ${typeLabel(record)} · ${record.vehicle || 'Client car'} · ${dateFormat.format(record.createdAt)}`, record.id
+      `#${record.id}, ${typeLabel(record)}, ${record.vehicle || 'Client car'}, ${dateFormat.format(record.createdAt)}`, record.id
     )));
     // A render saved while the dialog is open becomes the one on screen, so the log shown is the
     // render that was just made instead of whatever was selected before.

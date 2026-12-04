@@ -3,7 +3,7 @@ import { vehicleSide, vehicleSidePart, vehicleSpoiler, vehicleTop } from './vehi
 import { assignDefaultAngles, buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
-import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './catalog.js';
+import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, MAX_CAR_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
 const shortName = (name, max = 26) => {
@@ -264,7 +264,7 @@ wheelBox.innerHTML = `
     <input type="file" id="product-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp">
     <label for="product-file" class="product-drop" id="product-drop">
       <svg class="icon"><use href="#i-image"/></svg>
-      <span><b>Upload wheel image</b><small>Drop JPG, PNG or WEBP · up to 8 MB</small></span>
+      <span><b>Upload wheel image</b><small>Drop JPG, PNG or WEBP, up to 8 MB</small></span>
     </label>
     <div class="product-card" id="product-card" hidden>
       <img alt="" id="product-thumb">
@@ -297,7 +297,7 @@ kitBox.innerHTML = `
     <input type="file" id="kit-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" multiple>
     <label for="kit-file" class="product-drop" id="kit-drop">
       <svg class="icon"><use href="#i-image"/></svg>
-      <span><b>Upload product images</b><small>One photo per part · JPG, PNG or WEBP · up to 8 MB</small></span>
+      <span><b>Upload product images</b><small>One photo per part. JPG, PNG or WEBP, up to 8 MB</small></span>
     </label>
     <ul class="kit-list" id="kit-list" aria-label="Product photos"></ul>
     <p class="help" id="kit-help">${productLinkHelp}</p>
@@ -370,7 +370,7 @@ function kitRow(entry) {
   name.className = 'product-name';
   name.textContent = shortName(entry.file.name, 22);
   const detail = document.createElement('small');
-  detail.textContent = entry.part ? entry.size : entry.guessing ? 'Identifying part…' : `${entry.size} · Choose part`;
+  detail.textContent = entry.part ? entry.size : entry.guessing ? 'Identifying part…' : `${entry.size}, choose part`;
   info.append(name, detail);
   const select = document.createElement('select');
   select.setAttribute('aria-label', `Part for ${entry.file.name}`);
@@ -411,7 +411,7 @@ function updateProducts() {
     wheelBox.querySelector('#product-thumb').src = wheel.url;
     wheelBox.querySelector('#product-name').textContent = shortName(wheel.file.name);
     wheelBox.querySelector('#product-name').title = wheel.file.name;
-    wheelBox.querySelector('#product-detail').textContent = `Uploaded image · ${wheel.size}`;
+    wheelBox.querySelector('#product-detail').textContent = `Uploaded image, ${wheel.size}`;
   }
   const entries = kitEntries();
   kitBox.querySelector('#kit-list').replaceChildren(...entries.map(kitRow));
@@ -757,7 +757,7 @@ function updateRenderState(changes) {
     mode = 'busy';
     text.textContent = rendering === 'sheet' ? 'Generating final…' : 'Rendering preview…';
   } else if (!photo) text.textContent = 'Load a photo to start';
-  else if (!changes) text.textContent = 'Stock build · pick a part to render';
+  else if (!changes) text.textContent = 'Stock build. Pick a part to render';
   else if (renderBuilds.get('sheet') === signature) { mode = 'current'; text.textContent = 'Final matches this build'; }
   else if (renderBuilds.get('preview') === signature) { mode = 'current'; text.textContent = 'Preview matches this build'; }
   else { mode = 'pending'; text.textContent = 'Changes not rendered'; }
@@ -785,7 +785,8 @@ function updateControls(message) {
   }
   resetGroup.disabled ||= Boolean(rendering);
   photoInput.disabled = byId('more-photos').disabled = busy;
-  byId('final-views').disabled = busy;
+  // Final layout stays on screen before the first photo, locked until there is one.
+  byId('final-views').disabled = busy || !photos.length;
   for (const control of angleOptions.querySelectorAll('input, select, button')) control.disabled = busy;
   byId('body-style').disabled = byId('vehicle-name').disabled = Boolean(rendering);
   for (const button of engineButtons) button.disabled = Boolean(rendering) || detectingVehicle;
@@ -797,8 +798,8 @@ function updateControls(message) {
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
   const imageOverride = foundryLab()?.querySelector('#lab-image-model').value;
-  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'Same angle · on-device' : imageOverride ? 'Same photo angle' : 'Same angle · fast model';
-  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device · 1920 × 1080' : imageOverride ? '1920 × 1080 PNG' : 'High quality · 1920 × 1080';
+  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : imageOverride ? 'Same photo angle' : 'Fast model';
+  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : imageOverride ? '1920 × 1080 PNG' : 'High quality';
   // The state line above the buttons already says "load a photo" or "pick a part", and the final's
   // layout is described under Final layout, so this line only speaks when something needs action:
   // renders off, a mixed photo set, a rear part no photo shows, or a render's outcome.
@@ -836,7 +837,7 @@ const buildSignature = () => [...options.querySelectorAll('input:checked')].map(
 const photoKey = (view) => (view === 'sheet' ? `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}|${planMode()}` : sourceUrl);
 const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey(view);
 const outdated = (view) => renderBuilds.has(view) && (renderBuilds.get(view) !== buildSignature() || otherPhotos(view));
-const renderLabel = (view, name) => (otherPhotos(view) ? `${name} · other photos` : outdated(view) ? `${name} · earlier build` : name);
+const renderLabel = (view, name) => (otherPhotos(view) ? `${name}, other photos` : outdated(view) ? `${name}, earlier build` : name);
 // Before any photo the sample image stays; afterwards the current view is redrawn with fresh labels.
 const refreshView = () => { if (sourceUrl) showView(currentView); };
 
@@ -1042,7 +1043,7 @@ function selectPhotos() {
     vehicle.alt = sampleVehicle.alt;
     byId('view-stamp').textContent = 'Sample concept';
   }
-  const limit = 1 + MAX_REFERENCE_PHOTOS;
+  const limit = MAX_CAR_PHOTOS;
   byId('photo-count').textContent = `${photos.length} / ${limit}`;
   // One photo shows its name and size on one line: the size never wraps, the name is cut to fit.
   const detail = byId('photo-detail');
@@ -1053,10 +1054,10 @@ function selectPhotos() {
     // Short enough to fit next to the size in the narrowest rail, so the cut stays in the middle.
     name.textContent = shortName(photo.name, 18);
     const size = document.createElement('span');
-    size.textContent = ` · ${photoDetails.get(photo).size}`;
+    size.textContent = `, ${photoDetails.get(photo).size}`;
     detail.replaceChildren(name, size);
   } else {
-    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car · JPG, PNG or WebP, 8 MB.`;
+    detail.textContent = photos.length > 1 ? 'Pick the main view' : `Up to ${limit} photos of the same car. JPG, PNG or WebP, 8 MB.`;
   }
   // Loading is the first step; once photos are in, replacing the set is a quiet link.
   byId('load-label').hidden = !photos.length;
@@ -1064,7 +1065,7 @@ function selectPhotos() {
 }
 
 // Every photo is part of the final. With more than one, the studio picks the preview photo,
-// and for Four views the camera angle of each. Studio views send the photos as references only.
+// and for Fill views the camera angle of each. Studio views send the photos as references only.
 function selectedAngles() {
   return photos.length > 1 && !viewPlan()?.studio ? references : [];
 }
@@ -1081,9 +1082,9 @@ function updateVehicleTools() {
 }
 
 // One tile per photo: picking a tile makes it the main (preview) photo; each tile also carries its
-// camera angle (Four views) and a remove button. An add tile closes the grid.
+// camera angle (Fill views) and a remove button. An add tile closes the grid.
 function updateReferenceList() {
-  byId('final-views').hidden = photos.length < 1;
+  byId('final-views').hidden = false;
   const tiles = photos.map((file, index) => {
     const tile = document.createElement('div');
     tile.className = `photo-tile${index === mainIndex ? ' main' : ''}`;
@@ -1140,19 +1141,19 @@ function updateReferenceList() {
 }
 
 // Final layouts depend on how many photos the car has (views.js `finalModes`, default first):
-// one photo → the photo itself, Four views on request (not recommended); two → the photos side by
-// side, or Four views; three → Four views with the missing angle drawn, or the photos; four → the
+// one photo → the photo itself, Fill views on request (best with more photos); two → the photos side by
+// side, or Fill views; three → Fill views with the missing angle drawn, or the photos; four → the
 // photos, or Studio views (every panel redrawn at a studio angle). A new photo count switches to
 // its default and says so; the studio's pick then holds until the count changes again.
-// Four views: each photo keeps the angle the studio assigns (guessed from its file name at
+// Fill views (plan value `four`): each photo keeps the angle the studio assigns (guessed from its file name at
 // first); views.js fills the remaining panels so no angle appears twice.
 const angleChoice = new Map();
 const planMode = () => document.querySelector('input[name=plan]:checked')?.value || 'photos';
-const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four'];
 let planCount = 0;
 
 function syncPlanModes() {
-  const modes = finalModes(photos.length);
+  // With no photo yet, show the choices a first photo will get (disabled through the fieldset).
+  const modes = finalModes(Math.max(1, photos.length));
   for (const input of document.querySelectorAll('input[name=plan]')) {
     const offered = modes.includes(input.value);
     input.disabled = !offered;
@@ -1243,26 +1244,28 @@ function renderPanelPlan() {
   const plan = viewPlan();
   const four = mode === 'four' && Boolean(plan);
   angleOptions.classList.toggle('four', four);
+  // Every photo gets its assigned angle before the selects show it; otherwise each select read
+  // Front 3/4 until it was changed by hand, while the studio already assumed other angles.
+  assignDefaultAngles([photo, ...references].filter(Boolean), angleChoice);
   for (const select of angleOptions.querySelectorAll('select')) {
     const file = photos[Number(select.dataset.file)];
     // The angle decides whether a view can show the rear bumper, so it stays editable in every
-    // final mode, not only in Four views.
+    // final mode, not only in Fill views.
     select.hidden = false;
     if (angleChoice.has(file)) select.value = angleChoice.get(file);
   }
   // One short line says what the final is; the highlighted notice appears only for a choice that is
-  // not recommended (four views from one photo, every panel drawn) or a plan that cannot work.
+  // generated by AI (Fill views, Studio views) or a plan that cannot work.
   const drawn = plan?.panels?.filter(({ kind }) => kind === 'generate').map(({ angle }) => angle.label) ?? [];
-  const word = NUMBER_WORDS[count] ?? String(count);
-  byId('views-help').textContent = {
-    photos: count === 1 ? 'This photo in the studio.' : `Your ${word} photos, nothing drawn.`,
-    four: count === 1 ? `This photo + ${drawn.length} drawn angles.` : `Your ${word} photos + ${drawn.join(', ')} drawn.`,
-    studio: 'Four studio angles drawn from your photos.'
-  }[mode] ?? '';
+  // No help line: Your photos says it all, and Fill views and Studio views each carry one notice
+  // that names what the AI generates.
+  byId('views-help').textContent = '';
+  const listed = drawn.length > 1 ? `${drawn.slice(0, -1).join(', ')} and ${drawn.at(-1)}` : drawn[0];
+  const fillNotice = `${listed} ${drawn.length > 1 ? 'are' : 'is'} generated by AI.${count === 1 ? ' Best with two or more photos.' : ''}`;
   const summary = byId('panel-plan');
   const notice = plan?.error ? ['error', plan.error]
-    : mode === 'four' && count === 1 ? ['warn', 'Not recommended: three angles guessed from one photo.']
-      : mode === 'studio' ? ['warn', 'Every panel is drawn. Check it against your photos.']
+    : mode === 'four' && drawn.length ? ['warn', fillNotice]
+      : mode === 'studio' ? ['warn', 'All four views are generated by AI.']
         : null;
   summary.hidden = !notice;
   summary.textContent = notice?.[1] ?? '';
@@ -1351,7 +1354,7 @@ async function loadPhotos(event) {
   try {
     // Load photos replaces the set; Add photo appends to it.
     const adding = !replaced;
-    const limit = 1 + MAX_REFERENCE_PHOTOS;
+    const limit = MAX_CAR_PHOTOS;
     if ((adding ? photos.length : 0) + files.length > limit) {
       throw new Error(adding ? `Up to ${limit} photos per car: add at most ${limit - photos.length} more.` : `Choose at most ${limit} photos of the same car.`);
     }
@@ -1559,7 +1562,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       } else {
         help.classList.remove('error');
         const percent = Math.round(confidence * 100);
-        help.textContent = `Detected · ${percent}%${result.model ? '' : ' · make only'}`;
+        help.textContent = `Detected, ${percent}%${result.model ? '' : ', make only'}`;
         if (!result.model) askForModel(result, { makeOnly: true });
       }
     }
