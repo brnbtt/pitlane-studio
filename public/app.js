@@ -1601,7 +1601,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       } else {
         help.classList.remove('error');
         const percent = Math.round(confidence * 100);
-        help.textContent = `Detected, ${percent}%${result.model ? '' : ', make only'}`;
+        // Name what was read and how sure it was, and where to fix it: the field searches the catalog.
+        help.textContent = result.model
+          ? `Detected ${result.vehicle} (${percent}% sure). Not right? Search another model in the field above.`
+          : `Detected the make, ${result.make} (${percent}% sure), but not the model. Pick it in the field above.`;
         if (!result.model) askForModel(result, { makeOnly: true });
       }
     }
@@ -1630,12 +1633,54 @@ function showModelOptions(result) {
   if (document.activeElement === vehicleName) openModelList();
 }
 
-// Make and model suggestions: the detected make's model families in a styled list under the field
-// (a native datalist popup cannot follow the site's design). Typing filters it; arrows, Enter and
-// Escape work as in a native combobox.
+// Make and model suggestions in a styled list under the field (a native datalist popup cannot follow
+// the site's design), searching the whole FIPE catalog, so a wrong detection is easy to replace:
+// the detected make's models come first, then every make that matches the text; once the text
+// starts with a make ("Toyota " or a picked make), the list shows that make's model families.
+// Arrows, Enter and Escape work as in a native combobox.
 const modelList = byId('vehicle-options');
 let modelActive = -1;
-const modelChoices = () => [...byId('vehicle-models').options].map(({ value }) => value);
+let catalogMakeList = null;
+let catalogMakesLoading = false;
+const catalogModels = new Map();
+const reopenModelList = () => { if (document.activeElement === vehicleName) openModelList(); };
+function loadCatalogMakes() {
+  if (catalogMakeList || catalogMakesLoading) return;
+  catalogMakesLoading = true;
+  fetch('/api/vehicle-makes')
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => { catalogMakeList = Array.isArray(body?.makes) ? body.makes : []; })
+    .catch(() => { catalogMakeList = []; })
+    .finally(() => { catalogMakesLoading = false; reopenModelList(); });
+}
+function loadCatalogModels(make) {
+  if (catalogModels.has(make)) return;
+  catalogModels.set(make, null);
+  fetch(`/api/vehicle-models?make=${encodeURIComponent(make)}`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => { catalogModels.set(make, Array.isArray(body?.models) ? body.models.map((model) => `${body.make} ${model}`) : []); })
+    .catch(() => { catalogModels.set(make, []); })
+    .finally(reopenModelList);
+}
+// The make the text starts with, the longest name first ("Land Rover" before a shorter match).
+function typedMake(query) {
+  return (catalogMakeList ?? [])
+    .filter((make) => query === make.toLowerCase() || query.startsWith(`${make.toLowerCase()} `))
+    .sort((a, b) => b.length - a.length)[0];
+}
+function modelChoices(query) {
+  const make = typedMake(query);
+  if (make) {
+    loadCatalogModels(make);
+    const models = catalogModels.get(make) ?? [];
+    // The make alone, or a field that already holds one of its models, shows the whole family list.
+    const whole = query === make.toLowerCase() || models.some((model) => model.toLowerCase() === query);
+    return (whole ? models : models.filter((model) => model.toLowerCase().includes(query))).map((label) => ({ label }));
+  }
+  const detected = [...byId('vehicle-models').options].map(({ value }) => value).filter((value) => value.toLowerCase().includes(query));
+  const makes = (catalogMakeList ?? []).filter((name) => name.toLowerCase().includes(query));
+  return [...detected.map((label) => ({ label })), ...makes.map((label) => ({ label, make: true }))];
+}
 function closeModelList() {
   modelList.hidden = true;
   modelActive = -1;
@@ -1643,22 +1688,27 @@ function closeModelList() {
   vehicleName.removeAttribute('aria-activedescendant');
 }
 function openModelList() {
-  const query = vehicleName.value.trim().toLowerCase();
-  const all = modelChoices();
-  // A field that already holds one of the choices shows the whole list again.
-  const matches = all.some((choice) => choice.toLowerCase() === query) ? all : all.filter((choice) => choice.toLowerCase().includes(query));
+  loadCatalogMakes();
+  const matches = modelChoices(vehicleName.value.trim().toLowerCase());
   if (!matches.length || vehicleName.disabled) {
     closeModelList();
     return;
   }
-  modelList.replaceChildren(...matches.slice(0, 60).map((choice, index) => {
+  modelList.replaceChildren(...matches.slice(0, 60).map(({ label, make }, index) => {
     const item = document.createElement('li');
     item.id = `vehicle-option-${index}`;
     item.setAttribute('role', 'option');
-    item.textContent = choice;
-    item.setAttribute('aria-selected', String(choice === vehicleName.value));
+    item.dataset.value = label;
+    if (make) {
+      // A make opens its models instead of filling the field.
+      item.dataset.make = '';
+      item.className = 'make';
+      item.innerHTML = '<span></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>';
+      item.querySelector('span').textContent = label;
+    } else item.textContent = label;
+    item.setAttribute('aria-selected', String(label === vehicleName.value));
     item.addEventListener('mousedown', (event) => event.preventDefault());
-    item.addEventListener('click', () => chooseModel(choice));
+    item.addEventListener('click', () => chooseModel(item));
     return item;
   }));
   modelActive = -1;
@@ -1673,8 +1723,14 @@ function highlightModel(index) {
   vehicleName.setAttribute('aria-activedescendant', items[modelActive].id);
   items[modelActive].scrollIntoView({ block: 'nearest' });
 }
-function chooseModel(choice) {
-  vehicleName.value = choice;
+function chooseModel(item) {
+  if (item.dataset.make !== undefined) {
+    vehicleName.value = `${item.dataset.value} `;
+    vehicleName.focus();
+    openModelList();
+    return;
+  }
+  vehicleName.value = item.dataset.value;
   closeModelList();
   vehicleName.dispatchEvent(new Event('change'));
 }
@@ -1688,7 +1744,7 @@ vehicleName.addEventListener('keydown', (event) => {
     highlightModel(modelActive + (event.key === 'ArrowDown' ? 1 : -1));
   } else if (event.key === 'Enter' && !modelList.hidden && modelActive >= 0) {
     event.preventDefault();
-    chooseModel(modelList.children[modelActive].textContent);
+    chooseModel(modelList.children[modelActive]);
   } else if (event.key === 'Escape' && !modelList.hidden) {
     event.preventDefault();
     closeModelList();

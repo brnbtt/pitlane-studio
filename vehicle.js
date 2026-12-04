@@ -311,6 +311,19 @@ async function catalogFamilies(code) {
   return value;
 }
 
+// The make and model field searches the whole catalog, not only the make the decision model saw:
+// the make names first, then one make's model families (the same labels recognition offers).
+export async function catalogMakeNames() {
+  return (await catalogMakes()).map(({ name }) => name);
+}
+
+export async function catalogMakeModels(makeName) {
+  const wanted = String(makeName ?? '').trim().toLowerCase();
+  const make = wanted && (await catalogMakes()).find(({ name }) => name.toLowerCase() === wanted);
+  if (!make) throw new VehicleError(404, 'This make is not in the car catalog.');
+  return { make: make.name, models: await catalogFamilies(make.code) };
+}
+
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 async function withRetry(run, tries = 3) {

@@ -326,6 +326,15 @@ test('a product photo is classified through the identify-part route', async () =
   assert.equal(await failure(empty), '400 Choose one JPEG, PNG or WebP product photo.');
 });
 
+test('the make and model field can list every catalog make and one make\'s families', async () => {
+  const makes = await (await fetch(new URL('/api/vehicle-makes', url))).json();
+  assert.deepEqual(makes, { makes: ['Mazda', 'Volkswagen'] });
+  const mazda = await (await fetch(new URL('/api/vehicle-models?make=mazda', url))).json();
+  assert.equal(mazda.make, 'Mazda');
+  assert.ok(mazda.models.includes('RX-7') && mazda.models.includes('MX-5'), JSON.stringify(mazda.models));
+  assert.equal(await failure(await fetch(new URL('/api/vehicle-models?make=Lexus', url))), '404 This make is not in the car catalog.');
+});
+
 test('the convert-photo route only takes HEIC and reports one it cannot open', async () => {
   const convert = new URL('/api/convert-photo', url);
   const png = new FormData();

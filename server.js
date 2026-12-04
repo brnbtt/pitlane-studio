@@ -9,7 +9,7 @@ import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES,
 import { layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
-import { identifyPart, identifyVehicle } from './vehicle.js';
+import { catalogMakeModels, catalogMakeNames, identifyPart, identifyVehicle } from './vehicle.js';
 import { beginLocalSetup, localDecisionService, localStatus, renderLocally, withLocalDevice } from './local-ai.js';
 import { localImageModels, localVisionModel } from './local-runtime.js';
 import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService, sharedImageModel } from './image-model-lab.js';
@@ -892,6 +892,18 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (pathname === '/api/identify-part' || (devModelsEnabled && pathname === '/api/dev/identify-part'))) {
       assertSameOrigin(req);
       await recognizePart(req, res, mode);
+      return;
+    }
+    // The car catalog for the make and model field: every make, then one make's model families.
+    if (req.method === 'GET' && (pathname === '/api/vehicle-makes' || pathname === '/api/vehicle-models')) {
+      try {
+        sendJson(res, 200, pathname === '/api/vehicle-makes'
+          ? { makes: await catalogMakeNames() }
+          : await catalogMakeModels(url.searchParams.get('make')));
+      } catch (error) {
+        if (error.status) throw new RequestError(error.status, error.message);
+        throw error;
+      }
       return;
     }
     if (req.method === 'POST' && pathname === '/api/convert-photo') {

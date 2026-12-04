@@ -365,6 +365,9 @@ select:disabled, input[type=text]:disabled { opacity: .55; cursor: default; }
 .combo-list li { padding: 7px 9px; border-radius: var(--radius-small); color: var(--ink); font-size: 13px; cursor: pointer; }
 .combo-list li:hover, .combo-list li.active { background: var(--raised); }
 .combo-list li[aria-selected=true] { font-weight: 600; }
+/* A make row opens its models: the chevron says so. */
+.combo-list li.make { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.combo-list li.make .icon { width: 14px; height: 14px; color: var(--muted); }
 
 /* Scrollbars: a thin rounded thumb on a clear track, in the theme's colors. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
