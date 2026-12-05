@@ -60,7 +60,7 @@
   --radius: 10px;
   --radius-small: 6px;
   --topbar: 56px;
-  font: 15px/1.4 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: 15px/1.4 "Inter", system-ui, "Segoe UI", sans-serif;
   font-feature-settings: "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
