@@ -540,13 +540,27 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 .vehicle-panel summary::-webkit-details-marker { display: none; }
 .chevron { width: 16px; height: 16px; color: var(--muted); transition: rotate .15s; }
 details[open] > summary .chevron { rotate: 180deg; }
-/* The car reads as one quiet line: drawing, name and body style, no box around it. */
-.vehicle-card { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 8px; }
+/* The car reads as one pill: its drawing and its name. */
+.vehicle-card {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--pill);
+}
 .vehicle-card > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
-.vehicle-art { display: grid; place-items: center; color: var(--car-icon); }
-.vehicle-art svg { width: 64px; height: auto; max-height: 34px; }
+.vehicle-art { display: grid; place-items: center; width: 40px; height: 26px; color: var(--car-icon); }
+.vehicle-art svg { width: 40px; height: auto; max-height: 22px; }
 .vehicle-title { color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
 .vehicle-card .chip { padding: 0 6px; color: var(--ink-2); font-weight: 400; }
+/* One line keeps the pill a pill; the full name is in the field below. */
+.vehicle-card > div { flex-wrap: nowrap; }
+.vehicle-card .vehicle-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vehicle-tools { display: grid; gap: 8px; margin-top: 10px; }
 .vehicle-tools label { color: var(--ink); font-size: 13px; font-weight: 500; }
 .vehicle-tools small { margin-left: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
