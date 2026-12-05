@@ -57,7 +57,7 @@ export const PRODUCT_PARTS = [
 
 // The build sheet shows one group at a time and one tab per category inside it.
 export const groups = [
-  { id: 'body', label: 'Paint & body' },
+  { id: 'body', label: 'Paint' },
   { id: 'wheels', label: 'Wheels' },
   { id: 'kit', label: 'Body kit' },
   { id: 'stance', label: 'Stance' }

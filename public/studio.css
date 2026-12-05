@@ -1,57 +1,62 @@
 /* Pitlane Studio design bay: a car photo studio. Three zones (photos, stage, customize) on quiet
-   neutral surfaces separated by hairlines; the car on the stage is the only hero. One accent, a pit
-   signal red, marks the primary action (Generate final), keyboard focus and the compare handle.
+   neutral surfaces separated by hairlines; the car on the stage is the only hero. One accent, a
+   signal blue, marks the primary action (Generate final), keyboard focus and the compare handle.
    Selected states use strong neutral contrast. Dark is the default; the light theme swaps values.
-   Sizes are in px on purpose: the root font is 15px, so rem fractions fall under 13px. */
+   Sizes are in px on purpose: the root font is 15px, so rem fractions fall under 13px.
+   Palette from a product-photography design system: signal blue #0066cc, ink #1d1d1f, parchment
+   #f5f5f7, hairline #e0e0e0, dark tiles #252527/#272729/#2a2a2c. An app needs more steps than the
+   three dark tiles, so rail, hover and hairline-on-dark are derived one level from the documented
+   ones; light muted is one step darker than the documented muted (#66666b) to keep 13px copy at
+   4.5:1. */
 :root {
   color-scheme: dark;
   /* Surfaces */
-  --paper: #141416;            /* page, top bar, stage column */
-  --rail: #1a1a1d;             /* left rail */
-  --card: #1c1c1f;             /* panels (customize, dialogs); also the backdrop of part drawings */
-  --viewport: #242428;         /* stage floor */
-  --control: #2a2a2e;
-  --control-hover: #343439;
-  --input: #26262a;
-  --pill: #2c2c30;
-  --chip: #222226;
-  --surface: #232327;          /* part rows and option tiles */
-  --raised: #2d2d32;           /* open or hovered row */
-  --photo: #2e2e33;
-  --silhouette: #2a2a2f;
+  --paper: #1d1d1f;            /* page, top bar, stage column */
+  --rail: #212123;             /* left rail */
+  --card: #252527;             /* panels (customize, dialogs); also the backdrop of part drawings */
+  --viewport: #272729;         /* stage floor */
+  --control: #2a2a2c;
+  --control-hover: #303032;
+  --input: #2a2a2c;
+  --pill: #2c2c2e;
+  --chip: #28282a;
+  --surface: #2a2a2c;          /* part rows and option tiles */
+  --raised: #303032;           /* open or hovered row */
+  --photo: #333335;
+  --silhouette: #2a2a2c;
   /* Ink */
   --ink: #f5f5f7;
-  --ink-2: #a1a1a6;
-  --muted: #8e8e93;
+  --ink-2: #cccccc;
+  --muted: #98989d;
   --brand-ink: #ffffff;
   /* Lines */
-  --line: #2e2e32;             /* hairline */
-  --line-strong: #38383d;      /* control border */
-  --chip-line: #333338;
+  --line: #333335;             /* hairline */
+  --line-strong: #3a3a3c;      /* control border */
+  --chip-line: #3a3a3c;
   /* Neutral selection */
   --strong: #f5f5f7;
-  --on-strong: #141416;
+  --on-strong: #1d1d1f;
   /* The one accent */
-  --accent: #ff3b30;
-  --accent-hover: #e03228;
+  --accent: #0066cc;
+  --accent-hover: #0071e3;
   --on-accent: #ffffff;
-  --focus: var(--accent);
+  --focus: #2997ff;
   /* Old accent roles now resolve to neutral contrast. */
   --accent-text: var(--ink);
   --accent-line: var(--strong);
-  --accent-surface: #ffffff0f;
+  --accent-surface: #2997ff1a;
   /* Status */
   --ok: #34c759;
   --warn: #f4b630;
   --error: #ff8a80;
   --swatch-ring: #ffffff2e;
   /* Part drawings */
-  --part-detail: #dce2ee;
-  --part-metal: #596373;
-  --car-icon: #c9ced6;
-  --car-roof: #30353e;
-  --overlay: #141416d9;
-  --tag: #141416ad;
+  --part-detail: #d2d2d7;
+  --part-metal: #7a7a7a;
+  --car-icon: #d2d2d7;
+  --car-roof: #2a2a2c;
+  --overlay: #000000d9;
+  --tag: #000000ad;
   --radius: 10px;
   --radius-small: 6px;
   --topbar: 56px;
@@ -65,37 +70,37 @@
 
 :root[data-theme=light] {
   color-scheme: light;
-  --paper: #f2f2f3;
-  --rail: #f7f7f8;
+  --paper: #f5f5f7;
+  --rail: #fafafc;
   --card: #ffffff;
-  --viewport: #e4e4e6;
-  --control: #eaeaea;
-  --control-hover: #e0e0e2;
-  --input: #ececee;
-  --pill: #e3e3e6;
-  --chip: #fafafa;
-  --surface: #f7f7f8;
-  --raised: #ececee;
-  --photo: #c8c8ca;
-  --silhouette: #d2d2d4;
+  --viewport: #f0f0f0;
+  --control: #f5f5f7;
+  --control-hover: #ebebed;
+  --input: #ffffff;
+  --pill: #e8e8ed;
+  --chip: #fafafc;
+  --surface: #f5f5f7;
+  --raised: #e8e8ed;
+  --photo: #d2d2d7;
+  --silhouette: #e0e0e0;
   --ink: #1d1d1f;
-  --ink-2: #6e6e73;
-  --muted: #86868b;
-  --brand-ink: #111111;
-  --line: #e5e5e7;
-  --line-strong: #dddddd;
-  --chip-line: #dcdcdf;
+  --ink-2: #333333;
+  --muted: #66666b;
+  --brand-ink: #1d1d1f;
+  --line: #e0e0e0;
+  --line-strong: #d2d2d7;
+  --chip-line: #e0e0e0;
   --strong: #1d1d1f;
   --on-strong: #ffffff;
-  --accent-surface: #0000000a;
+  --accent-surface: #0066cc10;
   --warn: #b37400;
   --error: #c4291c;
   --swatch-ring: #0000001f;
-  --part-detail: #424c5e;
-  --part-metal: #b7beca;
-  --car-icon: #5e646c;
-  --car-roof: #25272b;
-  --overlay: #f2f2f3e0;
+  --part-detail: #424245;
+  --part-metal: #b8b8bd;
+  --car-icon: #6e6e73;
+  --car-roof: #252527;
+  --overlay: #f5f5f7e0;
 }
 
 * { box-sizing: border-box; }
@@ -854,6 +859,9 @@ details[open] > summary .chevron { rotate: 180deg; }
   font-size: 13px;
   font-weight: 500;
 }
+/* A fitted part keeps a visible done mark when its row closes, so the tab reads as a summary of
+   what was picked instead of a list of unset rows. */
+.part.fitted:not([open]) summary { border: 1.5px solid var(--strong); }
 /* Only the wheel (and a part replaced by the client's product) sums up as a large selected card;
    every other fitted part stays a compact row with its choice on the right. */
 :is(.part.wheels, .part.mine).fitted:not([open]) summary { gap: 12px; padding: 10px; border: 1.5px solid var(--strong); border-radius: var(--radius); }
@@ -1076,18 +1084,18 @@ details[open] > summary .chevron { rotate: 180deg; }
 .render-actions button {
   display: grid;
   align-content: center;
-  justify-items: start;
+  justify-items: center;
   gap: 1px;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
+  text-align: center;
   background: var(--control);
   color: var(--ink);
-  text-align: left;
   transition: background .15s ease, transform .12s ease;
 }
-.render-actions .label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.render-actions .label { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.25; }
 .render-actions .label .icon { width: 14px; height: 14px; }
 .render-actions small { max-width: 100%; color: inherit; font-size: 13px; line-height: 1.25; opacity: .85; }
 .render-actions button:not(:disabled):active { transform: scale(.98); }
