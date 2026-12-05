@@ -442,21 +442,40 @@ const round = (value) => Math.round(value * 100) / 100;
 // questions per call, which the car questions already use. A failed angle call only loses the
 // angles, never the car.
 const MIN_ANGLE = 0.5;
+
+// The catalog prompts describe the angle to draw; classification needs what the photo looks like.
+// A real street photo of a car almost side-on with a sliver of headlight must read as side, not
+// front34, which is why these are separate texts and the tie-break sits in the instructions.
+const ANGLE_CRITERIA = {
+  side: 'Seen from the side, roughly side-on. A small part of the front or rear may also show, but the side fills the view.',
+  front34: 'The front face and one side are both clearly visible, the camera well off the nose (roughly 30 to 60 degrees).',
+  rear34: 'The rear and one side are both clearly visible, the camera well off the tail (roughly 30 to 60 degrees).',
+  front: 'Facing the front of the car head-on; the sides are barely visible.',
+  rear: 'Facing the rear of the car head-on; the sides are barely visible.'
+};
+const angleQuestion = (index) => `From which camera angle is the car in \`photos[${index}]\` photographed? Judge the real photo, not an ideal studio shot. If the car is mostly side-on with only a sliver of the front or rear, answer side.`;
+const angleLog = (answer) => `${answer?.choice ?? 'none'} ${round(Number(answer?.confidence) || 0)}`;
+
 async function readPhotoAngles(request, angles, jpegs) {
   if (!angles?.length || !jpegs.length) return undefined;
   try {
     const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), angleQuestions(angles, jpegs.length), jpegs);
+    // One line per call so a wrong angle can be traced to the model's confidence.
+    console.log(`Photo angles: ${jpegs.map((_, index) => angleLog(answers?.[`angle_${index}`])).join(', ')}`);
     return readAngles(answers, angles, jpegs.length);
-  } catch {
+  } catch (error) {
+    // Message only: a failed angle call must never leak photo data or break car recognition.
+    console.warn(`Photo angles unavailable: ${error.message}`);
     return undefined;
   }
 }
 function angleQuestions(angles, count) {
   if (!angles?.length) return {};
-  const criteria = Object.fromEntries(angles.map(({ id, prompt }) => [id, prompt]));
+  // Keep the catalog ids exactly as passed in; an id with no classification text falls back to prompt.
+  const criteria = Object.fromEntries(angles.map(({ id, prompt }) => [id, ANGLE_CRITERIA[id] ?? prompt]));
   return Object.fromEntries(Array.from({ length: count }, (_, index) => [`angle_${index}`, {
     type: 'choice',
-    instructions: `From which camera angle is the car in \`photos[${index}]\` photographed?`,
+    instructions: angleQuestion(index),
     criteria
   }]));
 }

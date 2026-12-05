@@ -644,6 +644,11 @@ test('the decision call also reads the camera angle of every photo', async () =>
     assert.deepEqual(Object.keys(questions), ['angle_0', 'angle_1']);
     assert.match(questions.angle_1.instructions, /photos\[1\]/);
     assert.ok(Object.keys(questions.angle_0.criteria).includes('rear'), 'the catalog angles travel as choice options');
+    // The criteria describe what a real photo looks like, not the view the renderer must draw.
+    assert.ok(questions.angle_0.criteria.side.includes('side-on'), 'the side criterion is written for classification');
+    assert.ok(!questions.angle_0.criteria.side.includes('wheels level'), 'the renderer prompt is not sent for classification');
+    assert.ok(!questions.angle_0.criteria.front34.includes('showing the front and one side'), 'front34 also uses the classification text');
+    assert.ok(questions.angle_0.instructions.includes('answer side'), 'the question carries the side tie-break');
     // The photo check that runs when photos are added reads the angles as well.
     messages.length = 0;
     form.set('check', 'photos');
