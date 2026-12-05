@@ -542,7 +542,8 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 details[open] > summary .chevron { rotate: 180deg; }
 /* The car reads as one pill: its drawing and its name. */
 .vehicle-card {
-  display: inline-grid;
+  display: grid;
+  width: 100%;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
