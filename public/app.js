@@ -744,7 +744,7 @@ function updateVehicleSummary() {
   const style = BODY_STYLES.find(({ id }) => id === bodyStyle.value);
   byId('build-name').textContent = name || (photo ? 'Client car' : 'New build');
   byId('vehicle-title').textContent = name || (photo ? 'Make and model not set' : 'No car loaded');
-  byId('vehicle-body').hidden = !style;
+  byId('vehicle-body').hidden = !style || style.id === 'auto';
   byId('vehicle-body').textContent = style?.label ?? '';
   byId('vehicle-art').innerHTML = vehicleSide(bodyStyle.value || 'coupe');
 }
@@ -1123,8 +1123,15 @@ function updateVehicleTools() {
   byId('vehicle-tools').hidden = collapsed;
   const edit = byId('vehicle-edit');
   edit.hidden = !named || photosMismatch || detectingVehicle;
-  edit.textContent = collapsed ? 'Edit' : 'Done';
+  const label = collapsed ? 'Edit the car' : 'Done editing';
+  edit.setAttribute('aria-label', label);
+  edit.title = label;
   edit.setAttribute('aria-expanded', String(!collapsed));
+  // The card states (folded, named, editable) drive its layout and the pencil or check icon.
+  const card = document.querySelector('.vehicle-card');
+  card.classList.toggle('folded', collapsed);
+  card.classList.toggle('named', named);
+  card.classList.toggle('editable', !edit.hidden);
   byId('vehicle-name-field').hidden = false;
   const canDetect = recognitionAvailable();
   byId('detect-vehicle').hidden = !canDetect;
@@ -1874,6 +1881,12 @@ byId('vehicle-edit').addEventListener('click', () => {
   // No focus move: focusing the name field would open its model list.
   vehicleExpanded = byId('vehicle-tools').hidden;
   updateControls();
+});
+// The whole card is a large target for the same toggle; the pencil button stays the labeled control.
+document.querySelector('.vehicle-card').addEventListener('click', (event) => {
+  const edit = byId('vehicle-edit');
+  if (edit.hidden || edit.contains(event.target)) return;
+  edit.click();
 });
 
 options.addEventListener('change', () => {
