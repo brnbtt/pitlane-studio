@@ -14,10 +14,11 @@ export function guessAngle(name) {
 
 // Fill in an angle for every file that has none yet: first from its name, then from a
 // preference list, never reusing an angle already taken. `choices` maps file to angle id.
-export function assignDefaultAngles(files, choices) {
+// `skip` names the files whose angle a read will decide (or already failed to); they keep no guess.
+export function assignDefaultAngles(files, choices, skip = null) {
   const used = new Set(files.map((file) => choices.get(file)).filter(Boolean));
   for (const file of files) {
-    if (choices.has(file)) continue;
+    if (choices.has(file) || skip?.(file)) continue;
     const guess = guessAngle(file.name);
     if (guess && !used.has(guess)) {
       choices.set(file, guess);
@@ -25,7 +26,7 @@ export function assignDefaultAngles(files, choices) {
     }
   }
   files.forEach((file, index) => {
-    if (choices.has(file)) return;
+    if (choices.has(file) || skip?.(file)) return;
     const preference = index === 0 ? ['front34', 'side', 'rear34', 'front', 'rear'] : ['rear34', 'side', 'front', 'rear', 'front34'];
     const angle = preference.find((id) => !used.has(id));
     choices.set(file, angle);
@@ -37,17 +38,20 @@ export function assignDefaultAngles(files, choices) {
 // remaining panels, so no angle appears twice. Panels follow the catalog's angle order.
 // Returns null when the plan does not apply (no photo, or every panel photographed). One photo is
 // allowed: the model then draws three of the four angles, which the design bay warns about.
-export function buildViewPlan(files, choices) {
+// With `guess` off no angle is invented: a photo still waiting for its angle keeps a panel with
+// `angle` undefined and does not take an angle away from the generated panels.
+export function buildViewPlan(files, choices, guess = true) {
   if (files.length < 1 || files.length >= FOUR_VIEW_PANELS.length) return null;
-  assignDefaultAngles(files, choices);
+  if (guess) assignDefaultAngles(files, choices);
   const used = files.map((file) => choices.get(file));
-  if (new Set(used).size !== used.length) return { error: 'Give each photo a different angle.' };
+  const assigned = used.filter(Boolean);
+  if (new Set(assigned).size !== assigned.length) return { error: 'Give each photo a different angle.' };
   const angleById = (id) => VIEW_ANGLES.find((angle) => angle.id === id);
   // With both three-quarter views photographed, the straight front and rear complete the car
   // better than a side view; otherwise missing angles follow the catalog order.
-  const bothThreeQuarters = used.includes('front34') && used.includes('rear34');
+  const bothThreeQuarters = assigned.includes('front34') && assigned.includes('rear34');
   const fillOrder = bothThreeQuarters ? ['front', 'rear', 'side'].map(angleById) : VIEW_ANGLES;
-  const generated = fillOrder.filter(({ id }) => !used.includes(id)).slice(0, FOUR_VIEW_PANELS.length - files.length);
+  const generated = fillOrder.filter(({ id }) => !assigned.includes(id)).slice(0, FOUR_VIEW_PANELS.length - files.length);
   const panels = [
     ...files.map((file, index) => ({ kind: 'photo', angle: angleById(used[index]), file })),
     ...generated.map((angle) => ({ kind: 'generate', angle, file: null }))

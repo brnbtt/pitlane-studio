@@ -798,9 +798,12 @@ function updateControls(message) {
   for (const button of engineButtons) button.disabled = Boolean(rendering) || detectingVehicle;
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
+  const anglesKnown = !anglesPending() && !anglesUnread();
   renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch;
   const plan = viewPlan();
-  sheetButton.disabled = renderButton.disabled || Boolean(plan?.error);
+  // A final needs a known angle for every photo: a read in flight, or a photo the model left without
+  // an angle, holds it back, while the quick preview does not depend on the angles at all.
+  sheetButton.disabled = renderButton.disabled || Boolean(plan?.error) || !anglesKnown;
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
   const imageOverride = foundryLab()?.querySelector('#lab-image-model').value;
@@ -808,12 +811,17 @@ function updateControls(message) {
   sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : imageOverride ? '1920 × 1080 PNG' : 'High quality';
   // The state line above the buttons already says "load a photo" or "pick a part", and the final's
   // layout is described under Final layout, so this line only speaks when something needs action:
-  // renders off, a mixed photo set, a rear part no photo shows, or a render's outcome.
+  // renders off, a mixed photo set, photo angles that hold the final back, or a render's outcome.
+  // The angle line only speaks when the angles are the one thing holding the final back, so it
+  // never overrides a more important reason.
+  const finalReady = !renderButton.disabled && !plan?.error;
   if (!message) {
     if (rendering) message = '';
     else if (!engine.ready) message = engine.message;
-    else if (!photo || !changes) message = '';
+    else if (!photo) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
+    else if (finalReady && anglesPending()) message = 'Reading photo angles…';
+    else if (finalReady && anglesUnread()) message = 'Choose the angle of each photo.';
     else message = '';
   }
   byId('render-help').textContent = message;
@@ -1191,7 +1199,11 @@ function updateReferenceList() {
     select.setAttribute('aria-label', `Camera angle of ${file.name}`);
     for (const angle of VIEW_ANGLES) select.add(new Option(angle.label, angle.id));
     select.dataset.file = String(index);
+    syncAngleSelect(select, file);
     select.addEventListener('change', () => {
+      if (!select.value) return;
+      anglePending.delete(file);
+      angleUnread.delete(file);
       angleChoice.set(file, select.value);
       angleTouched.add(file);
       previewLayout({ show: true });
@@ -1222,22 +1234,88 @@ function updateReferenceList() {
 // Fill views (plan value `four`): each photo keeps the angle the studio assigns (guessed from its file name at
 // first); views.js fills the remaining panels so no angle appears twice.
 const angleChoice = new Map();
+// The read state of each photo: `anglePending` while the decision model reads its angle, `angleRead`
+// once an answer arrived with one, `angleUnread` when the read came back empty. A photo no read was
+// sent for (no recognition, beyond MAX_DECISION_PHOTOS, or added after the name was typed) is in
+// none of them, so it keeps the old guessed angle. Cleared with the choices when the set is replaced.
+const anglePending = new Set();
+const angleRead = new Set();
+const angleUnread = new Set();
 // Photos whose angle the studio set by hand; a detected angle never overrides them.
 const angleTouched = new WeakSet();
+// Files whose angle is not a guess: one being read, or one whose read came back empty.
+const angleSent = (file) => anglePending.has(file) || angleUnread.has(file);
+// A photo waiting for its read, or read without an angle, is not counted as any angle, so the rear
+// warning and the plan stay honest until the studio knows which views it has.
+const anglesPending = () => photos.some((file) => anglePending.has(file));
+const anglesUnread = () => photos.some((file) => angleUnread.has(file) && !angleChoice.has(file));
+// The picker states: a stored angle, "Detecting…" while the model reads it, or "Choose angle" after
+// a read came back empty. Neither placeholder is a value the studio can pick back.
+function syncAngleSelect(select, file) {
+  select.querySelector('option[data-placeholder]')?.remove();
+  const chosen = angleChoice.get(file);
+  const placeholder = anglePending.has(file) ? 'Detecting…' : !chosen && angleUnread.has(file) ? 'Choose angle' : null;
+  select.classList.toggle('unset', Boolean(placeholder));
+  if (!placeholder) {
+    if (chosen) select.value = chosen;
+    return;
+  }
+  const option = new Option(placeholder, '');
+  option.disabled = true;
+  option.dataset.placeholder = 'true';
+  select.insertBefore(option, select.firstChild);
+  select.value = '';
+}
+function syncAngleSelects() {
+  for (const select of angleOptions.querySelectorAll('select')) {
+    const file = photos[Number(select.dataset.file)];
+    if (file) syncAngleSelect(select, file);
+  }
+}
 // The decision model reads each photo's camera angle along with the car. Its answers replace the
-// guessed angles, in the order the photos were sent. `sent` carries the index each photo has in
+// missing angles, in the order the photos were sent. `sent` carries the index each photo has in
 // `photos`, so a converted file in the request still lands on the stored photo the tiles use; the
-// index is checked again because the set can change while the model reads.
+// index is checked again because the set can change while the model reads. An answer with no angle
+// leaves that photo unread, so its picker asks the studio to choose one instead of showing a guess.
 function applyDetectedAngles(sent, angles) {
-  if (!Array.isArray(angles)) return;
+  const answers = Array.isArray(angles) ? angles : [];
   let changed = false;
+  let set = false;
   sent.forEach(({ index, file }, position) => {
-    const angle = angles[position];
-    if (!angle || photos[index] !== file || angleTouched.has(file) || angleChoice.get(file) === angle) return;
-    angleChoice.set(file, angle);
-    changed = true;
+    if (anglePending.delete(file)) changed = true;
+    if (photos[index] !== file) return;
+    const angle = answers[position];
+    if (angle && !angleTouched.has(file)) {
+      if (angleUnread.delete(file)) changed = true;
+      angleRead.add(file);
+      if (angleChoice.get(file) === angle) return;
+      angleChoice.set(file, angle);
+      changed = set = true;
+      return;
+    }
+    if (!angleRead.has(file) && !angleUnread.has(file) && !angleTouched.has(file) && !angleChoice.has(file)) {
+      angleUnread.add(file);
+      changed = true;
+    }
   });
-  if (changed) void previewLayout();
+  if (!changed) return;
+  syncAngleSelects();
+  if (set) void previewLayout();
+  else updateControls();
+}
+// A read that failed leaves every photo it carried unread, never with a guess. A photo already read
+// earlier, or picked by hand, keeps its angle.
+function releaseDetectedAngles(sent) {
+  let changed = false;
+  for (const { file } of sent) {
+    if (anglePending.delete(file)) changed = true;
+    if (!photos.includes(file) || angleRead.has(file) || angleUnread.has(file) || angleTouched.has(file)) continue;
+    angleUnread.add(file);
+    changed = true;
+  }
+  if (!changed) return;
+  syncAngleSelects();
+  updateControls();
 }
 const planMode = () => document.querySelector('input[name=plan]:checked')?.value || 'photos';
 let planCount = 0;
@@ -1263,19 +1341,26 @@ function viewPlan() {
   const mode = planMode();
   if (!finalModes(photos.length).includes(mode)) return null;
   if (mode === 'studio') return studioViewPlan();
-  if (mode === 'four') return buildViewPlan([photo, ...references], angleChoice);
+  if (mode === 'four') {
+    const files = [photo, ...references];
+    // Guess only the photos no read was sent for; a photo being read, or read empty, stays without
+    // an angle so buildViewPlan does not invent one for it.
+    assignDefaultAngles(files, angleChoice, angleSent);
+    return buildViewPlan(files, angleChoice, false);
+  }
   return null;
 }
 
 // Which angles this render will show: the four-view panels when there is a plan, otherwise the angle
 // assigned to each photo. The studio then knows whether any view can show the rear bumper's face,
-// and the server drops the rear-only parts when none can.
+// and the server drops the rear-only parts when none can. A photo without an angle is not counted as
+// any angle, and an incomplete set reports null (unknown) instead of a guess.
 const REAR_ANGLES = new Set(['rear', 'rear34']);
 function shownAngles(plan) {
-  if (plan?.panels?.length) return plan.panels.map(({ angle }) => angle.id);
+  if (plan?.panels?.length) return plan.panels.map(({ angle }) => angle?.id).filter(Boolean);
   const files = [photo, ...references].filter(Boolean);
   if (!files.length) return null;
-  assignDefaultAngles(files, angleChoice);
+  assignDefaultAngles(files, angleChoice, angleSent);
   const chosen = files.map((file) => angleChoice.get(file)).filter(Boolean);
   return chosen.length === files.length ? chosen : null;
 }
@@ -1336,14 +1421,15 @@ function renderPanelPlan() {
   const four = mode === 'four' && Boolean(plan);
   angleOptions.classList.toggle('four', four);
   // Every photo gets its assigned angle before the selects show it; otherwise each select read
-  // Front 3/4 until it was changed by hand, while the studio already assumed other angles.
-  assignDefaultAngles([photo, ...references].filter(Boolean), angleChoice);
+  // Front 3/4 until it was changed by hand, while the studio already assumed other angles. A photo
+  // the model is reading, or read without an angle, keeps no guess and shows its own placeholder.
+  assignDefaultAngles([photo, ...references].filter(Boolean), angleChoice, angleSent);
   for (const select of angleOptions.querySelectorAll('select')) {
     const file = photos[Number(select.dataset.file)];
     // The angle decides whether a view can show the rear bumper, so it stays editable in every
     // final mode, not only in Fill views.
     select.hidden = false;
-    if (angleChoice.has(file)) select.value = angleChoice.get(file);
+    if (file) syncAngleSelect(select, file);
   }
   // One short line says what the final is; the highlighted notice appears only for a choice that is
   // generated by AI (Fill views, Studio views) or a plan that cannot work.
@@ -1420,6 +1506,9 @@ function removePhoto(index) {
   release(url);
   photoDetails.delete(file);
   angleChoice.delete(file);
+  anglePending.delete(file);
+  angleRead.delete(file);
+  angleUnread.delete(file);
   const mainChanged = index === mainIndex;
   if (mainIndex >= photos.length || index < mainIndex) mainIndex = Math.max(0, mainIndex - 1);
   photosOverride = false;
@@ -1463,6 +1552,9 @@ async function loadPhotos(event) {
       photoUrls.clear();
       photoDetails.clear();
       angleChoice.clear();
+      anglePending.clear();
+      angleRead.clear();
+      angleUnread.clear();
       photos = newPhotos;
       mainIndex = 0;
       // A name and body filled by detection belong to the replaced photo, not to the new one.
@@ -1583,21 +1675,34 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   const model = lab?.querySelector('#lab-decision-model').value;
   const local = engine.mode === 'local';
   const endpoint = local ? '/api/local/identify-vehicle' : lab ? '/api/dev/identify-vehicle' : '/api/identify-vehicle';
+  // Recognition sends the main photo first, then the others as loaded, and the angle answers come
+  // back in that order, not in tile order. Build it from `photos` so every answer maps back to the
+  // stored photo by its index instead of to whatever file the request carried.
+  const order = [mainIndex, ...photos.map((_, index) => index).filter((index) => index !== mainIndex)].slice(0, MAX_DECISION_PHOTOS);
+  const sent = order.map((index) => ({ index, file: photos[index] }));
+  // Everything from here on runs inside the try: a throw while marking the photos pending or
+  // redrawing the controls must never leave `detectingVehicle` true or a photo stuck on Detecting…,
+  // so the catch releases the photos and the finally always runs.
   detectingVehicle = true;
-  button.textContent = checkPhotos ? 'Checking photos…' : 'Reading the car…';
-  suggestions.hidden = true;
-  if (!checkPhotos) {
-    help.classList.remove('error');
-    help.textContent = model ? `Reading the car with ${model}…` : 'Reading the car…';
-  }
-  updateControls();
   try {
+    button.textContent = checkPhotos ? 'Checking photos…' : 'Reading the car…';
+    suggestions.hidden = true;
+    if (!checkPhotos) {
+      help.classList.remove('error');
+      help.textContent = model ? `Reading the car with ${model}…` : 'Reading the car…';
+    }
+    // Every photo the model reads says "Detecting…" unless its angle was read before or picked by
+    // hand. A filename guess is dropped here: the read decides, and only an empty answer leaves the
+    // photo unread (asking for a choice) instead of guessed again.
+    for (const { file } of sent) {
+      if (angleTouched.has(file) || angleRead.has(file)) continue;
+      angleChoice.delete(file);
+      angleUnread.delete(file);
+      anglePending.add(file);
+    }
+    syncAngleSelects();
+    updateControls();
     const request = new FormData();
-    // Recognition sends the main photo first, then the others as loaded, and the angle answers come
-    // back in that order, not in tile order. Build it from `photos` so every answer maps back to the
-    // stored photo by its index instead of to whatever file the request carried.
-    const order = [mainIndex, ...photos.map((_, index) => index).filter((index) => index !== mainIndex)].slice(0, MAX_DECISION_PHOTOS);
-    const sent = order.map((index) => ({ index, file: photos[index] }));
     for (const { file } of sent) request.append('photo', file);
     if (checkPhotos) request.set('check', 'photos');
     if (model) request.set('decision-model', model);
@@ -1677,6 +1782,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       }
     }
   } catch (error) {
+    // No angle came back: the affected photos ask the studio to choose one instead of showing a guess.
+    releaseDetectedAngles(sent);
     if (checkPhotos) return;
     vehicleExpanded = true;
     suggestions.hidden = true;
@@ -2096,6 +2203,7 @@ build.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (renderButton.disabled) return;
   const output = event.submitter?.value || 'preview';
+  if (output === 'sheet' && sheetButton.disabled) return;
   const local = engine.mode === 'local';
   const lab = foundryLab();
   const endpoint = local ? '/api/local/render' : lab ? '/api/dev/render' : '/api/render';
@@ -2130,7 +2238,7 @@ build.addEventListener('submit', async (event) => {
     const angles = panels ? selectedAngles() : [];
     const layout = panels ? await createSourceLayout(panels) : null;
     if (layout) request.set('layout', layout);
-    for (const { kind, angle } of plan?.panels ?? []) request.append('panel', `${kind}:${angle.id}`);
+    for (const { kind, angle } of plan?.panels ?? []) if (angle) request.append('panel', `${kind}:${angle.id}`);
     if (plan?.studio) request.set('plan', 'studio');
     request.set('photo', await imageForEdit(photo, supportsWebp));
     for (const reference of references) {
