@@ -768,6 +768,8 @@ details[open] > summary .chevron { rotate: 180deg; }
 }
 .build-summary button span { color: var(--ink-2); font-weight: 400; }
 .build-summary button:hover { border-color: var(--muted); }
+/* A rear part no photo or panel can show: amber on its chip, with the reason in the tooltip. */
+.build-summary button.needs-rear { border-color: var(--warn); }
 .build-summary .unrendered::after { content: ""; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 
 /* ---- Customize --------------------------------------------------------------------------- */
@@ -832,6 +834,8 @@ details[open] > summary .chevron { rotate: 180deg; }
 .part-name { flex: 1; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.25; }
 .part-value { flex: none; overflow: hidden; max-width: 45%; color: var(--ink-2); font-size: 13px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .part.fitted .part-value { color: var(--ink); font-weight: 500; }
+/* A fitted rear part with no rear view says so under its name, where it was chosen. */
+.part.needs-rear .part-name::after { content: "Needs a rear photo"; display: block; margin-top: 1px; color: var(--warn); font-size: 13px; font-weight: 400; }
 .part-body { padding: 8px 0 6px; }
 .part-text { display: grid; flex: 1; min-width: 0; }
 .part-pick, .part-check, .part-badge { display: none; }

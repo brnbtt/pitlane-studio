@@ -695,6 +695,7 @@ function updateMenu() {
     const item = document.createElement('li');
     const jump = document.createElement('button');
     jump.type = 'button';
+    jump.dataset.category = category.id;
     const part = document.createElement('span');
     part.textContent = category.label;
     jump.append(part, option.label);
@@ -810,16 +811,19 @@ function updateControls(message) {
     else if (!engine.ready) message = engine.message;
     else if (!photo || !changes) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
-    else {
-      // The model is told never to invent an unseen angle, so rear parts need a photo of the rear.
-      const rear = fittedParts().filter(({ category }) => category.rearOnly).map(({ category }) => category.label.toLowerCase());
-      const rearPanel = plan?.panels?.some(({ angle }) => angle.id.startsWith('rear'));
-      message = rear.length && !rearPanel
-        ? `${rear.join(' and ')} need a photo of the rear.`.replace(/^./, (c) => c.toUpperCase())
-        : '';
-    }
+    else message = '';
   }
   byId('render-help').textContent = message;
+  // The model never invents an unseen angle, so a rear part needs a photo or a panel that shows the
+  // rear. The note sits on the part's row and on its summary chip, where the part is chosen.
+  const rearShown = !photo || (shownAngles(plan) ?? []).some((id) => REAR_ANGLES.has(id));
+  const rearMissing = new Set(rearShown ? [] : fittedParts().filter(({ category }) => category.rearOnly).map(({ category }) => category.id));
+  for (const [id, { panel }] of partRows) panel.classList.toggle('needs-rear', rearMissing.has(id));
+  for (const chip of byId('build-summary').querySelectorAll('button[data-category]')) {
+    const missing = rearMissing.has(chip.dataset.category);
+    chip.classList.toggle('needs-rear', missing);
+    if (missing) chip.title = 'Needs a photo that shows the rear';
+  }
 }
 
 let currentView = 'original';
@@ -1186,6 +1190,7 @@ function updateReferenceList() {
     select.dataset.file = String(index);
     select.addEventListener('change', () => {
       angleChoice.set(file, select.value);
+      angleTouched.add(file);
       previewLayout({ show: true });
     });
     const remove = document.createElement('button');
@@ -1214,6 +1219,21 @@ function updateReferenceList() {
 // Fill views (plan value `four`): each photo keeps the angle the studio assigns (guessed from its file name at
 // first); views.js fills the remaining panels so no angle appears twice.
 const angleChoice = new Map();
+// Photos whose angle the studio set by hand; a detected angle never overrides them.
+const angleTouched = new WeakSet();
+// The decision model reads each photo's camera angle along with the car. Its answers replace the
+// guessed angles, in the order the photos were sent.
+function applyDetectedAngles(files, angles) {
+  if (!Array.isArray(angles)) return;
+  let changed = false;
+  files.forEach((file, index) => {
+    const angle = angles[index];
+    if (!angle || angleTouched.has(file) || !photos.includes(file) || angleChoice.get(file) === angle) return;
+    angleChoice.set(file, angle);
+    changed = true;
+  });
+  if (changed) void previewLayout();
+}
 const planMode = () => document.querySelector('input[name=plan]:checked')?.value || 'photos';
 let planCount = 0;
 
@@ -1564,8 +1584,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   updateControls();
   try {
     const request = new FormData();
-    request.set('photo', target);
-    for (const reference of references.slice(0, MAX_DECISION_PHOTOS - 1)) request.append('photo', reference);
+    const sent = [target, ...references.slice(0, MAX_DECISION_PHOTOS - 1)];
+    for (const file of sent) request.append('photo', file);
     if (checkPhotos) request.set('check', 'photos');
     if (model) request.set('decision-model', model);
     const response = await fetch(endpoint, { method: 'POST', body: request });
@@ -1574,6 +1594,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     if (local && response.status === 503) void engineMode.refreshLocal();
     else if (!local && [401, 403].includes(response.status)) void engineMode.refreshFoundry();
     if (!response.ok || !result) throw new Error(result?.error || 'The car could not be recognized.');
+    applyDetectedAngles(sent, result.angles);
     // A quiet photo check only updates the warning; it never touches the identity fields.
     if (checkPhotos) {
       photosMismatch = Number(result?.sameModel) < SAME_MODEL_MIN && !photosOverride;

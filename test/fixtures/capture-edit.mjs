@@ -23,7 +23,9 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       ? Object.fromEntries(request.questions.map(({ name, choices }) => [name, { criteria: Object.fromEntries((choices ?? []).map(({ value, description }) => [value, description])) }]))
       : request.questions;
     let answers;
-    if (questions.part) {
+    if (Object.keys(questions).every((key) => key.startsWith('angle_'))) {
+      answers = {};
+    } else if (questions.part) {
       answers = { part: { type: 'choice', choice: 'spoiler', confidence: 0.91, probabilities: {} } };
     } else if (questions.same_model && !questions.make) {
       answers = { same_model: { type: 'noul', noul: 0.2 } };
@@ -45,6 +47,10 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
         body: { type: 'choice', choice: 'coupe', confidence: 0.82, probabilities: {} }
       };
       if (questions.same_model) answers.same_model = { type: 'noul', noul: 0.2 };
+    }
+    // Photo angles: the first photo reads as a front three-quarter, every other one as a rear one.
+    for (const name of Object.keys(questions).filter((key) => key.startsWith('angle_'))) {
+      answers[name] = { type: 'choice', choice: name === 'angle_0' ? 'front34' : 'rear34', confidence: 0.9, probabilities: {} };
     }
     if (lunaDecision) {
       const native = Object.entries(answers).map(([name, { type, noul, probabilities, ...rest }]) => type === 'noul'

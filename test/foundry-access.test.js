@@ -113,7 +113,8 @@ test('a clone without .env uses its device approval for Foundry and never sends 
       assert.equal(result.status, 200);
       assert.equal((await result.json()).sameModel, 0.92);
     }
-    assert.deepEqual(decisions, ['Microsoft-Decision-1.1', 'gpt-6-luna']);
+    // Each photo check is the same-car question, then the photo angles.
+    assert.deepEqual(decisions, ['Microsoft-Decision-1.1', 'Microsoft-Decision-1.1', 'gpt-6-luna', 'gpt-6-luna']);
     const pending = edit();
     await editing;
     assert.deepEqual(await (await progress()).json(), { message: 'Waiting for the image service…' });
@@ -130,7 +131,7 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     assert.equal((await mixedStatus()).renderingEnabled, true);
     assert.equal((await mixedStatus()).labDecisionEnabled, false);
     assert.equal((await identify()).status, 403);
-    assert.equal(decisions.length, 2);
+    assert.equal(decisions.length, 4, 'a revoked device sends no further decision');
   } finally {
     completeEdit();
     lines.close();

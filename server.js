@@ -719,7 +719,7 @@ async function recognizeVehicle(req, res, mode) {
     }
     if (photo.size > MAX_PHOTO_BYTES) throw new RequestError(413, 'Each photo must be no larger than 8 MB.');
   }
-  const { BODY_STYLES } = await currentCatalog();
+  const { BODY_STYLES, VIEW_ANGLES } = await currentCatalog();
   const defaultModel = local ? localVisionModel : shared ? sharedDecision : lab ? labDecisionModel : vehicleRecognitionModel;
   const model = lab && form.has('decision-model') ? form.get('decision-model') : defaultModel;
   const availableModels = shared ? sharedDecisionIds : decisionLabCatalog().filter(({ available }) => available).map(({ id }) => id);
@@ -736,7 +736,7 @@ async function recognizeVehicle(req, res, mode) {
   } : undefined;
   let result;
   try {
-    const options = { files: photos, bodyStyles: BODY_STYLES, checkPhotos, model, onDecision };
+    const options = { files: photos, bodyStyles: BODY_STYLES, viewAngles: VIEW_ANGLES, checkPhotos, model, onDecision };
     if (local) {
       result = await withLocalDevice(async () => {
         const { service, catalog } = await localDecisionService();

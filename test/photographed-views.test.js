@@ -610,7 +610,7 @@ test('Jev reads the car from the preview photo and answers make, model and body 
     assert.equal(result.engine, 'jev-1.14');
     assert.equal(result.decisionLab, undefined);
     assert.ok(result.options.includes('RX-7'), 'the detected make families are offered for a correction');
-    await until(() => messages.length === 2);
+    await until(() => messages.length === 3);
     const [first, second] = messages;
     const reference = first.decision.state.photos[0];
     const asset = first.decision.assets[reference];
@@ -621,6 +621,34 @@ test('Jev reads the car from the preview photo and answers make, model and body 
     assert.ok(Object.values(first.decision.questions.make.criteria).includes('Mazda'), 'the FIPE makes travel as choice options');
     assert.equal(first.decision.questions.body.type, 'choice');
     assert.ok(Object.values(second.decision.questions.model.criteria).includes('RX-7'), 'the chosen make models travel as choice options');
+  } finally {
+    server.off('message', collect);
+  }
+});
+
+test('the decision call also reads the camera angle of every photo', async () => {
+  const messages = [];
+  const collect = (message) => { if (message.decision) messages.push(message); };
+  server.on('message', collect);
+  try {
+    const form = new FormData();
+    form.append('photo', new Blob([await png('red')], { type: 'image/png' }), 'front.png');
+    form.append('photo', new Blob([await png('blue')], { type: 'image/png' }), 'back.png');
+    const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).angles, ['front34', 'rear34']);
+    await until(() => messages.length === 3);
+    // The relay takes at most four questions per call, so the angles get a call of their own, last.
+    for (const { decision } of messages) assert.ok(Object.keys(decision.questions).length <= 4, 'four questions or fewer per call');
+    const { questions } = messages[2].decision;
+    assert.deepEqual(Object.keys(questions), ['angle_0', 'angle_1']);
+    assert.match(questions.angle_1.instructions, /photos\[1\]/);
+    assert.ok(Object.keys(questions.angle_0.criteria).includes('rear'), 'the catalog angles travel as choice options');
+    // The photo check that runs when photos are added reads the angles as well.
+    messages.length = 0;
+    form.set('check', 'photos');
+    const check = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
+    assert.deepEqual((await check.json()).angles, ['front34', 'rear34']);
   } finally {
     server.off('message', collect);
   }
@@ -640,9 +668,10 @@ test('decision lab uses the selected model for both FIPE passes and totals repor
     const result = await response.json();
     assert.equal(result.vehicle, 'Mazda RX-7');
     assert.equal(result.engine, 'gemini-decision-1');
-    assert.equal(result.decisionLab.calls, 2);
-    assert.equal(result.decisionLab.cost, 0.001);
-    await until(() => submissions.length === 2);
+    // Make and body, model family, then the photo angles: three calls.
+    assert.equal(result.decisionLab.calls, 3);
+    assert.ok(Math.abs(result.decisionLab.cost - 0.0016) < 1e-10);
+    await until(() => submissions.length === 3);
     for (const submission of submissions) {
       assert.equal(submission.model, 'gemini-decision-1');
       assert.equal(submission.assets, undefined);
@@ -650,7 +679,7 @@ test('decision lab uses the selected model for both FIPE passes and totals repor
     }
     form.set('decision-model', 'unlisted');
     assert.equal((await fetch(endpoint, { method: 'POST', body: form })).status, 400);
-    assert.equal(submissions.length, 2);
+    assert.equal(submissions.length, 3);
   } finally {
     server.off('message', collect);
   }
@@ -663,7 +692,7 @@ test('Azure decision models send photos using their native formats and preserve 
   try {
     const form = new FormData();
     form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'photo.png');
-    for (const [model, cost] of [['Microsoft-Decision-1.1', 0.000336], ['gpt-6-luna', 0.0008]]) {
+    for (const [model, cost] of [['Microsoft-Decision-1.1', 0.000504], ['gpt-6-luna', 0.0012]]) {
       form.set('decision-model', model);
       const response = await fetch(new URL('/api/dev/identify-vehicle', url), { method: 'POST', body: form });
       assert.equal(response.status, 200);
@@ -671,11 +700,11 @@ test('Azure decision models send photos using their native formats and preserve 
       assert.equal(result.engine, model);
       assert.equal(result.vehicle, 'Mazda RX-7');
       assert.deepEqual(result.alternatives, [{ label: 'MX-5', probability: 0.14 }]);
-      assert.equal(result.decisionLab.calls, 2);
+      assert.equal(result.decisionLab.calls, 3);
       assert.ok(Math.abs(result.decisionLab.cost - cost) < 1e-10);
     }
-    await until(() => submissions.length === 4);
-    const [microsoft, , luna] = submissions;
+    await until(() => submissions.length === 6);
+    const [microsoft, , , luna] = submissions;
     assert.equal(microsoft.decision.model, 'custom-ms-decision');
     assert.equal(microsoft.decision.state.photos[0], 'image:photo-1.jpg');
     assert.equal(microsoft.decision.assets['photo-1.jpg'].format, 'jpg');
@@ -802,7 +831,7 @@ test('the photo check flags a set with different cars', async () => {
   form.set('check', 'photos');
   const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { sameModel: 0.2 });
+  assert.equal((await response.json()).sameModel, 0.2);
 });
 
 test('a multi-photo identify reports whether the photos show the same car', async () => {

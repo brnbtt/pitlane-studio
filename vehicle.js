@@ -428,13 +428,46 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     throw new VehicleError(502, 'The decision model returned no answer.');
   }
   onDecision?.(result, performance.now() - started);
-  if ((service.azure || service.protocol === 'ollama') && Object.keys(questions).some((name) => answers[name]?.type !== questions[name].type)) {
+  // Photo angles are a bonus: a model that skips them still identifies the car.
+  if ((service.azure || service.protocol === 'ollama') && Object.keys(questions).some((name) => !name.startsWith('angle_') && answers[name]?.type !== questions[name].type)) {
     throw new VehicleError(422, 'The decision model did not answer all questions. Try a clearer photo or another model.');
   }
   return answers;
 }
 
 const round = (value) => Math.round(value * 100) / 100;
+
+// The camera angle of each photo, so the studio stops guessing angles from file names. `angles` is
+// the catalog's VIEW_ANGLES. It is its own decision call: the Foundry relay takes at most four
+// questions per call, which the car questions already use. A failed angle call only loses the
+// angles, never the car.
+const MIN_ANGLE = 0.5;
+async function readPhotoAngles(request, angles, jpegs) {
+  if (!angles?.length || !jpegs.length) return undefined;
+  try {
+    const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), angleQuestions(angles, jpegs.length), jpegs);
+    return readAngles(answers, angles, jpegs.length);
+  } catch {
+    return undefined;
+  }
+}
+function angleQuestions(angles, count) {
+  if (!angles?.length) return {};
+  const criteria = Object.fromEntries(angles.map(({ id, prompt }) => [id, prompt]));
+  return Object.fromEntries(Array.from({ length: count }, (_, index) => [`angle_${index}`, {
+    type: 'choice',
+    instructions: `From which camera angle is the car in \`photos[${index}]\` photographed?`,
+    criteria
+  }]));
+}
+function readAngles(answers, angles, count) {
+  if (!angles?.length) return undefined;
+  const ids = new Set(angles.map(({ id }) => id));
+  return Array.from({ length: count }, (_, index) => {
+    const answer = answers?.[`angle_${index}`];
+    return ids.has(answer?.choice) && Number(answer?.confidence) >= MIN_ANGLE ? answer.choice : null;
+  });
+}
 
 // Two photos of the same model can be different units, angles or colors. The question asks about
 // the model, never the physical car, or a legitimate front and rear of one up! reads as a mismatch.
@@ -494,7 +527,7 @@ export async function identifyPart({ file, model = vehicleRecognitionModel, serv
   return { part: known && confidence >= MIN_PART ? choice : null, confidence };
 }
 
-export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, model = vehicleRecognitionModel, onDecision,
+export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhotos = false, model = vehicleRecognitionModel, onDecision,
   service = decisionService(model), offlineCatalog }) {
   if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
@@ -510,7 +543,7 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
       { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } },
       jpegs
     );
-    return { sameModel: round(Number(answer?.same_model?.noul) || 0) };
+    return { sameModel: round(Number(answer?.same_model?.noul) || 0), angles: await readPhotoAngles(request, viewAngles, jpegs) };
   }
 
   const makes = offlineCatalog ? [...offlineCatalog.values()] : await catalogMakes();
@@ -581,6 +614,8 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
     }
   }, [jpegs[0]]);
 
+  // Last, so a failed car answer never spends the angle call.
+  const angles = await readPhotoAngles(request, viewAngles, jpegs);
   const modelConfidence = Number(second?.model?.confidence) || 0;
   const family = modelOptions.get(second?.model?.choice) && modelConfidence >= MIN_MODEL
     ? modelOptions.get(second?.model?.choice)
@@ -595,6 +630,7 @@ export async function identifyVehicle({ files, bodyStyles, checkPhotos = false, 
     alternatives: family ? alternatives(second?.model, modelOptions) : alternatives(first?.make, makeOptions),
     options: families,
     sameModel,
+    angles,
     catalog: 'FIPE',
     engine: model
   };
