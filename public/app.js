@@ -1751,7 +1751,7 @@ vehicleName.addEventListener('keydown', (event) => {
   }
 });
 
-// Jev's candidates for an ambiguous photo: its answer first, then the runners-up, with their odds.
+// The decision model's candidates for an ambiguous photo: its answer first, then the runners-up, with their odds.
 function vehicleCandidates(result) {
   const options = [{ label: result.vehicle, probability: result.confidence }];
   for (const alternative of Array.isArray(result.alternatives) ? result.alternatives : []) {
@@ -1789,8 +1789,8 @@ function showVehicleSuggestions(result) {
   box.hidden = false;
 }
 
-// When Jev does not get the car on the first try (a close call between models, or the make
-// without a model), a popup recommends choosing the model and lists what Jev hesitated between.
+// When the decision model does not get the car on the first try (a close call between models, or
+// the make without a model), a popup recommends choosing the model and lists what it hesitated between.
 const modelDialog = byId('model-dialog');
 function askForModel(result, { makeOnly = false } = {}) {
   const choices = makeOnly
@@ -1798,8 +1798,8 @@ function askForModel(result, { makeOnly = false } = {}) {
     : vehicleCandidates(result);
   if (!choices.length) return;
   byId('model-dialog-text').textContent = makeOnly
-    ? `Jev recognized the make (${result.make}) but not the model. Choosing it is recommended: the make and model keep the car's shape in every render, especially in drawn angles.`
-    : 'Jev was not sure which model this is. Choosing it is recommended: the make and model keep the car\'s shape in every render, especially in drawn angles.';
+    ? `Recognized the make (${result.make}) but not the model. Choosing it is recommended: the make and model keep the car's shape in every render, especially in drawn angles.`
+    : 'Not sure which model this is. Choosing it is recommended: the make and model keep the car\'s shape in every render, especially in drawn angles.';
   byId('model-dialog-choices').replaceChildren(...choices.map(({ label, probability }) => {
     const button = document.createElement('button');
     button.type = 'button';
