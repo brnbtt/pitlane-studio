@@ -934,6 +934,14 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   });
 }
 
+// The view pills already name the view on screen, so the stamp over the photo only shows when it says
+// more than that ("AI preview, earlier build", "Previous preview", "Sample concept").
+const viewStamp = byId('view-stamp');
+const PLAIN_STAMPS = new Set(['Original', 'Source views', 'AI preview', 'Final']);
+const markPlainStamp = () => viewStamp.classList.toggle('plain', PLAIN_STAMPS.has(viewStamp.textContent.trim()));
+new MutationObserver(markPlainStamp).observe(viewStamp, { childList: true, characterData: true, subtree: true });
+markPlainStamp();
+
 // The preview a new preview replaced stays one click away, until a new photo set is loaded.
 let previousPreview = null;
 let showingPrevious = false;

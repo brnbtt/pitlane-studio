@@ -144,26 +144,30 @@
         </div>
       </details>
 
+      <section class="panel renders-panel" aria-labelledby="renders-title">
+        <div class="panel-title">
+          <h2 id="renders-title">Renders</h2>
+        </div>
+        <p class="panel-sub">Previews and finals saved in this browser.</p>
+        <button type="button" class="button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history"><svg class="icon"><use href="#i-history"/></svg>Render history</button>
+      </section>
+
       <button type="button" class="icon-button rail-toggle" id="rail-toggle" aria-expanded="true" aria-controls="rail" title="Collapse the photo panel" aria-label="Collapse the photo panel"><svg class="icon"><use href="#i-collapse"/></svg></button>
     </aside>
 
     <main class="stage" aria-labelledby="stage-title">
       <h1 class="visually-hidden" id="stage-title">Design bay</h1>
-      <div class="stage-bar" id="result-tools">
-        <div class="segmented view-switch" role="group" aria-label="Image on screen">
-          <button type="button" data-view="original" aria-pressed="true">Original</button>
-          <button type="button" data-view="sources" aria-pressed="false" hidden>Source views</button>
-          <button type="button" data-view="preview" aria-pressed="false" disabled>AI preview</button>
-          <button type="button" data-view="sheet" aria-pressed="false" disabled>Final</button>
-        </div>
-        <div class="stage-actions">
-          <button type="button" class="ghost-button" data-view="compare" aria-pressed="false" disabled><svg class="icon"><use href="#i-compare"/></svg>Compare</button>
-          <button type="button" class="ghost-button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history"><svg class="icon"><use href="#i-history"/></svg>History</button>
-          <a id="download" class="ghost-button" download="pitlane-concept.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
-        </div>
-      </div>
-
       <div class="viewport" id="viewport">
+        <!-- The views float over the photo as pills, so the image keeps the whole column. -->
+        <div class="stage-bar" id="result-tools">
+          <div class="segmented view-switch" role="group" aria-label="Image on screen">
+            <button type="button" data-view="original" aria-pressed="true">Original</button>
+            <button type="button" data-view="sources" aria-pressed="false" hidden>Source views</button>
+            <button type="button" data-view="preview" aria-pressed="false" disabled>AI preview</button>
+            <button type="button" data-view="sheet" aria-pressed="false" disabled>Final</button>
+          </div>
+          <button type="button" class="view-pill" data-view="compare" aria-pressed="false" disabled><svg class="icon"><use href="#i-compare"/></svg><span>Compare</span></button>
+        </div>
         <div class="view-stamp" id="view-stamp">Sample concept</div>
         <img id="vehicle" src="/studio-coupe.webp" alt="Factory-stock red Mazda RX-7 FD, shown from the front three-quarter angle">
         <div class="source-views" id="source-views" role="group" aria-label="Source photos in final panel order" hidden></div>
@@ -176,6 +180,7 @@
         </div>
         <div class="viewport-tools">
           <button type="button" class="float-button" id="previous-preview" aria-pressed="false" hidden><svg class="icon"><use href="#i-history"/></svg>Previous preview</button>
+          <a id="download" class="float-button" download="pitlane-concept.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
           <button type="button" class="float-button" id="fit" aria-pressed="false" title="Fill the frame or fit the whole image">Fit</button>
           <button type="button" class="float-button square" id="fullscreen" title="Full screen" aria-label="Full screen"><svg class="icon"><use href="#i-fullscreen"/></svg></button>
         </div>
