@@ -45,6 +45,9 @@ const sampleVehicle = {
 };
 let engine;
 let detectingVehicle = false;
+// A photo check asked for while the model was already reading runs once that read ends, so photos
+// added mid-read still get their own answer instead of the tile defaults.
+let photoCheckPending = false;
 let vehicleDetected = false;
 // Vehicle details shows its fields (true) or only the summary card with Edit (false).
 let vehicleExpanded = true;
@@ -1222,13 +1225,15 @@ const angleChoice = new Map();
 // Photos whose angle the studio set by hand; a detected angle never overrides them.
 const angleTouched = new WeakSet();
 // The decision model reads each photo's camera angle along with the car. Its answers replace the
-// guessed angles, in the order the photos were sent.
-function applyDetectedAngles(files, angles) {
+// guessed angles, in the order the photos were sent. `sent` carries the index each photo has in
+// `photos`, so a converted file in the request still lands on the stored photo the tiles use; the
+// index is checked again because the set can change while the model reads.
+function applyDetectedAngles(sent, angles) {
   if (!Array.isArray(angles)) return;
   let changed = false;
-  files.forEach((file, index) => {
-    const angle = angles[index];
-    if (!angle || angleTouched.has(file) || !photos.includes(file) || angleChoice.get(file) === angle) return;
+  sent.forEach(({ index, file }, position) => {
+    const angle = angles[position];
+    if (!angle || photos[index] !== file || angleTouched.has(file) || angleChoice.get(file) === angle) return;
     angleChoice.set(file, angle);
     changed = true;
   });
@@ -1563,7 +1568,11 @@ for (const control of [bodyStyle, vehicleName]) {
 // style. A confident answer lands in the editable fields; an ambiguous one becomes buttons, so the
 // studio never gets a wrong car filled in for them.
 async function detectVehicle({ checkPhotos = false } = {}) {
-  if (!photo || detectingVehicle || !recognitionAvailable()) return;
+  if (!photo || !recognitionAvailable()) return;
+  if (detectingVehicle) {
+    if (checkPhotos) photoCheckPending = true;
+    return;
+  }
   const target = photo;
   const bodyTouchedBefore = bodyTouched;
   const button = byId('detect-vehicle');
@@ -1584,8 +1593,12 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   updateControls();
   try {
     const request = new FormData();
-    const sent = [target, ...references.slice(0, MAX_DECISION_PHOTOS - 1)];
-    for (const file of sent) request.append('photo', file);
+    // Recognition sends the main photo first, then the others as loaded, and the angle answers come
+    // back in that order, not in tile order. Build it from `photos` so every answer maps back to the
+    // stored photo by its index instead of to whatever file the request carried.
+    const order = [mainIndex, ...photos.map((_, index) => index).filter((index) => index !== mainIndex)].slice(0, MAX_DECISION_PHOTOS);
+    const sent = order.map((index) => ({ index, file: photos[index] }));
+    for (const { file } of sent) request.append('photo', file);
     if (checkPhotos) request.set('check', 'photos');
     if (model) request.set('decision-model', model);
     const response = await fetch(endpoint, { method: 'POST', body: request });
@@ -1673,6 +1686,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     detectingVehicle = false;
     button.textContent = 'Detect from photo';
     updateControls();
+    if (photoCheckPending) {
+      photoCheckPending = false;
+      if (photos.length > 1 && recognitionAvailable()) void detectVehicle({ checkPhotos: true });
+    }
   }
 }
 

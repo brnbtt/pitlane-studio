@@ -636,7 +636,8 @@ test('the decision call also reads the camera angle of every photo', async () =>
     form.append('photo', new Blob([await png('blue')], { type: 'image/png' }), 'back.png');
     const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).angles, ['front34', 'rear34']);
+    // The second answer is a 0.35 top pick: five choices make that worth applying, so it is not null.
+    assert.deepEqual((await response.json()).angles, ['front34', 'rear34'], 'a low-confidence top pick is still a usable angle');
     await until(() => messages.length === 3);
     // The relay takes at most four questions per call, so the angles get a call of their own, last.
     for (const { decision } of messages) assert.ok(Object.keys(decision.questions).length <= 4, 'four questions or fewer per call');

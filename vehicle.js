@@ -440,8 +440,9 @@ const round = (value) => Math.round(value * 100) / 100;
 // The camera angle of each photo, so the studio stops guessing angles from file names. `angles` is
 // the catalog's VIEW_ANGLES. It is its own decision call: the Foundry relay takes at most four
 // questions per call, which the car questions already use. A failed angle call only loses the
-// angles, never the car.
-const MIN_ANGLE = 0.5;
+// angles, never the car. Five choices make a 0.35 top pick worth applying, and the studio can still
+// correct it by hand.
+const MIN_ANGLE = 0.3;
 
 // The catalog prompts describe the angle to draw; classification needs what the photo looks like.
 // A real street photo of a car almost side-on with a sliver of headlight must read as side, not

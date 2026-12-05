@@ -49,8 +49,9 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       if (questions.same_model) answers.same_model = { type: 'noul', noul: 0.2 };
     }
     // Photo angles: the first photo reads as a front three-quarter, every other one as a rear one.
+    // The rear answer is a low-confidence top pick, under 0.5 but still worth applying.
     for (const name of Object.keys(questions).filter((key) => key.startsWith('angle_'))) {
-      answers[name] = { type: 'choice', choice: name === 'angle_0' ? 'front34' : 'rear34', confidence: 0.9, probabilities: {} };
+      answers[name] = { type: 'choice', choice: name === 'angle_0' ? 'front34' : 'rear34', confidence: name === 'angle_1' ? 0.35 : 0.9, probabilities: {} };
     }
     if (lunaDecision) {
       const native = Object.entries(answers).map(([name, { type, noul, probabilities, ...rest }]) => type === 'noul'
