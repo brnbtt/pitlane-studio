@@ -567,6 +567,7 @@ details[open] > summary .chevron { rotate: 180deg; }
 .vehicle-suggestions button { min-height: 30px; font-size: 13px; }
 .help.error { color: var(--error); }
 .renders-panel .button { width: 100%; margin-top: 10px; }
+.renders-panel .panel-sub { margin-top: 6px; }
 .rail-toggle { flex: none; align-self: flex-start; margin-top: auto; border-radius: 50%; }
 .rail-collapsed .rail-toggle { position: fixed; left: 12px; bottom: 12px; z-index: 5; rotate: 180deg; }
 
