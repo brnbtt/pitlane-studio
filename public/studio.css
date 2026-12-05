@@ -541,7 +541,11 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 .chevron { width: 16px; height: 16px; color: var(--muted); transition: rotate .15s; }
 details[open] > summary .chevron { rotate: 180deg; }
 /* The car as a quiet card: its side drawing and its name on the silhouette surface. */
-.vehicle-card { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 10px; padding: 10px; border-radius: var(--radius); background: var(--silhouette); }
+.vehicle-card { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 6px 12px; margin-top: 10px; padding: 10px; border-radius: var(--radius); background: var(--silhouette); }
+.vehicle-card:has(.vehicle-edit:not([hidden])) .vehicle-art { grid-row: span 2; }
+.vehicle-card:has(.vehicle-edit:not([hidden])) > div { align-self: end; }
+/* Edit opens the fields under the card, Done folds them back; it sits under the name. */
+.vehicle-edit { grid-column: 2; align-self: start; justify-self: start; min-height: 26px; padding: 0 10px; background: var(--card); }
 .vehicle-art { display: grid; place-items: center; color: var(--car-icon); }
 .vehicle-art svg { width: 92px; height: auto; max-height: 48px; }
 .vehicle-title { color: var(--ink-2); font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }

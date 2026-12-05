@@ -46,6 +46,8 @@ const sampleVehicle = {
 let engine;
 let detectingVehicle = false;
 let vehicleDetected = false;
+// Vehicle details shows its fields (true) or only the summary card with Edit (false).
+let vehicleExpanded = true;
 let bodyTouched = false;
 let photosMismatch = false;
 let photosOverride = false;
@@ -1113,7 +1115,17 @@ function selectedAngles() {
 // only when the studio has a decision model configured.
 const recognitionAvailable = () => engine.recognition || Boolean(foundryLab() && engine.labRecognition);
 function updateVehicleTools() {
-  byId('vehicle-name-field').hidden = !photo;
+  // The card sums the car up; its fields open with Edit, or stay open while the car still needs an
+  // answer: no name yet, a mixed photo set, a detection running or one that failed. The body style
+  // and the make and model can be set before any photo.
+  const named = Boolean(vehicleName.value.trim());
+  const collapsed = named && !vehicleExpanded && !photosMismatch && !detectingVehicle;
+  byId('vehicle-tools').hidden = collapsed;
+  const edit = byId('vehicle-edit');
+  edit.hidden = !named || photosMismatch || detectingVehicle;
+  edit.textContent = collapsed ? 'Edit' : 'Done';
+  edit.setAttribute('aria-expanded', String(!collapsed));
+  byId('vehicle-name-field').hidden = false;
   const canDetect = recognitionAvailable();
   byId('detect-vehicle').hidden = !canDetect;
   byId('vehicle-detect').hidden = !photo || (!canDetect && !photosMismatch);
@@ -1419,8 +1431,12 @@ async function loadPhotos(event) {
       byId('vehicle-models').replaceChildren();
       if (vehicleDetected) vehicleName.value = '';
       vehicleDetected = false;
-      bodyStyle.value = '';
-      bodyTouched = false;
+      // A body style picked before the first photo is the studio's own answer and stays.
+      if (replacedUrls.length) {
+        bodyStyle.value = '';
+        bodyTouched = false;
+      }
+      if (!vehicleName.value.trim()) vehicleExpanded = true;
       updateProfileArt();
     }
     prepared.forEach(({ file, ...details }) => {
@@ -1581,6 +1597,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     if (confidence < 0.6 || confidence - rival < 0.15) {
       // Close call: offer the candidates instead of filling a guess.
       vehicleDetected = false;
+      vehicleExpanded = true;
       if (photosMismatch) {
         suggestions.hidden = true;
         help.classList.add('error');
@@ -1594,6 +1611,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     } else {
       vehicleName.value = result.vehicle.slice(0, MAX_VEHICLE_NAME);
       vehicleDetected = true;
+      // A confident answer folds the fields into the card; a make without its model keeps them open.
+      vehicleExpanded = photosMismatch || !result.model;
       refreshView();
       if (photosMismatch) {
         help.classList.add('error');
@@ -1610,6 +1629,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     }
   } catch (error) {
     if (checkPhotos) return;
+    vehicleExpanded = true;
     suggestions.hidden = true;
     help.classList.add('error');
     help.textContent = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
@@ -1767,6 +1787,7 @@ function vehicleCandidates(result) {
 function pickVehicle(label) {
   vehicleName.value = label.slice(0, MAX_VEHICLE_NAME);
   vehicleDetected = true;
+  vehicleExpanded = false;
   byId('vehicle-suggestions').hidden = true;
   const help = byId('vehicle-help');
   help.classList.remove('error');
@@ -1826,6 +1847,8 @@ function askForModel(result, { makeOnly = false } = {}) {
 byId('model-dialog-type').addEventListener('click', () => {
   modelDialog.close();
   byId('vehicle-panel').open = true;
+  vehicleExpanded = true;
+  updateControls();
   vehicleName.focus();
 });
 byId('model-dialog-skip').addEventListener('click', () => modelDialog.close());
@@ -1844,6 +1867,13 @@ byId('keep-photos').addEventListener('click', () => {
 // Typing a name closes the suggestion list; the detected flag stays so a new photo clears it.
 vehicleName.addEventListener('input', () => {
   byId('vehicle-suggestions').hidden = true;
+  updateVehicleTools();
+});
+// Edit opens the fields under the card; Done folds them back once the car has a name.
+byId('vehicle-edit').addEventListener('click', () => {
+  // No focus move: focusing the name field would open its model list.
+  vehicleExpanded = byId('vehicle-tools').hidden;
+  updateControls();
 });
 
 options.addEventListener('change', () => {
