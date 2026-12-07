@@ -27,6 +27,7 @@
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
     <symbol id="i-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></symbol>
@@ -224,7 +225,19 @@
             <p id="foundry-request-error" class="error" role="alert" hidden></p>
             <button type="button" class="text-button" id="foundry-refresh">Refresh access</button>
           </section>
-          <p class="render-state" id="render-state"><i aria-hidden="true"></i><span id="render-state-text">Load a photo to start</span></p>
+          <div class="render-state-row">
+            <p class="render-state" id="render-state"><i aria-hidden="true"></i><span id="render-state-text">Load a photo to start</span></p>
+            <button type="button" class="icon-button render-config" popovertarget="render-settings" aria-label="Render settings" title="Render settings"><svg class="icon"><use href="#i-gear"/></svg></button>
+          </div>
+          <div class="render-settings" id="render-settings" popover>
+            <label class="scene-toggle">
+              <span class="scene-text">
+                <strong>Keep original photo</strong>
+                <small>Edits only the parts, keeps the scene.</small>
+              </span>
+              <input type="checkbox" role="switch" id="scene-original" name="scene" value="original">
+            </label>
+          </div>
           <div class="render-actions">
             <button type="submit" id="render" value="preview" disabled>
               <span class="label"><svg class="icon"><use href="#i-bolt"/></svg><span id="render-label">Quick preview</span></span>

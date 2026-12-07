@@ -1080,6 +1080,30 @@ details[open] > summary .chevron { rotate: 180deg; }
 .render-state.current i { background: var(--ok); }
 .render-state.busy i { background: var(--ink); animation: pulse 1s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: .25; } }
+.render-state-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.render-state-row .render-state { margin-bottom: 0; }
+.render-config { flex: none; anchor-name: --render-config; }
+.render-settings {
+  position-anchor: --render-config; inset: auto; bottom: anchor(top); right: anchor(right); margin: 0 0 6px;
+  position-try-fallbacks: flip-block;
+  box-sizing: border-box; width: 340px; max-width: calc(100vw - 24px); padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: inherit;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.scene-toggle { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; cursor: pointer; }
+.scene-text { display: grid; gap: 4px; }
+.scene-text strong { font-size: 13px; font-weight: 600; }
+.scene-text small { font-size: 13px; line-height: 1.35; color: var(--muted); }
+.scene-toggle input {
+  appearance: none; flex: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px;
+  background: var(--line-strong); cursor: pointer; transition: background 0.15s;
+}
+.scene-toggle input::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 0.15s;
+}
+.scene-toggle input:checked { background: var(--accent); }
+.scene-toggle input:checked::after { transform: translateX(16px); }
+.scene-toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .render-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .render-actions button {
   display: grid;

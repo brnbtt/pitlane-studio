@@ -311,7 +311,10 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     if (sections.has(heading)) throw new RequestError(500, `Duplicate heading in IMAGE_PROMPT.md: ${heading}`);
     sections.set(heading, parts[i + 1].trim());
   }
-  const layout = plan?.studio ? 'Final studio views' : plan ? 'Final four views' : output === 'sheet' ? 'Final' : 'Preview';
+  const original = form.get('scene') === 'original';
+  const layout = original ? 'Original photo' : plan?.studio ? 'Final studio views' : plan ? 'Final four views' : output === 'sheet' ? 'Final' : 'Preview';
+  const sceneCheck = sections.get(original ? 'Original check' : 'Studio check');
+  if (!sceneCheck) throw new RequestError(500, 'Missing or empty scene check section in IMAGE_PROMPT.md.');
   let changeCount = 0;
   const productImages = new Map(products.map(({ part, fromEnd }) => [`product.${part.id}`, FROM_END[fromEnd]]));
   const text = (heading) => {
@@ -319,6 +322,7 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     if (!body) throw new RequestError(500, `Missing or empty section in IMAGE_PROMPT.md: ${heading}`);
     return body.replaceAll('{{view_count}}', String(viewCount)).replaceAll('{{change_count}}', String(changeCount))
       .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle)
+      .replaceAll('{{scene_check}}', sceneCheck)
       .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex))
       .replaceAll('{{build_summary}}', summary.join('\n'))
       .replaceAll('{{build_unchanged}}', unchanged.length
@@ -348,7 +352,7 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     ? [`${text('Rear-only changes')}\n${rearEdits.map((heading) => `- ${text(heading)}`).join('\n')}`]
     : [];
   const detailSheet = referenceSheetIndex ? [text('Detail sheet')] : [];
-  return [text('Build summary'), text('Shared'), text(layout), ...detailSheet, ...required, ...rearOnly,
+  return [text('Build summary'), text('Shared'), text(original ? 'Original scene' : 'Studio'), text(layout), ...detailSheet, ...required, ...rearOnly,
     text('Build check'), text('Checklist')].join('\n\n');
 }
 
@@ -471,6 +475,11 @@ async function renderCar(req, res, mode) {
   if (plan?.studio && (output !== 'sheet' || angles.length || layouts.length)) {
     throw new RequestError(400, 'Studio views are a final made from the photos as references, without a source layout.');
   }
+  // Original scene keeps the photograph as it is and edits only the car: one photo in, the same photo out.
+  const originalScene = form.get('scene') === 'original';
+  if (originalScene && (plan || angles.length || layouts.length)) {
+    throw new RequestError(400, 'Keep original photo edits a single photo. Turn off extra views for this final.');
+  }
   const multiView = angles.length > 0 || (Boolean(plan) && !plan.studio);
   if (multiView && output !== 'sheet') throw new RequestError(400, 'Select additional output angles only for a final.');
   if (layouts.length !== (multiView ? 1 : 0)) {
@@ -547,7 +556,8 @@ async function renderCar(req, res, mode) {
     }
   }
   const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, productList, referenceSheetIndex);
-  if (output === 'sheet') {
+  const sourceSize = referenceSizes[0];
+  if (output === 'sheet' && !originalScene) {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
       photos[0] = new Blob([source], { type: 'image/png' });
@@ -581,7 +591,16 @@ async function renderCar(req, res, mode) {
     throw new RequestError(502, 'The image service returned an unreadable image.');
   }
   const cost = local ? { usd: 0 } : estimateImageCost(model, usage, nativeSize, referenceSizes);
-  if (output === 'sheet') {
+  if (originalScene) {
+    // Return the edit at the photo's own size, so it lines up with the original pixel for pixel.
+    try {
+      const { width, height } = sourceSize;
+      const swap = (sourceSize.orientation ?? 1) >= 5;
+      png = await sharp(png).resize(swap ? height : width, swap ? width : height, { fit: 'fill' }).png().toBuffer();
+    } catch {
+      throw new RequestError(502, 'The image service returned an unreadable image.');
+    }
+  } else if (output === 'sheet') {
     try {
       png = await frameFinalPng(png);
     } catch {

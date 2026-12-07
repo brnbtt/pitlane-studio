@@ -849,7 +849,7 @@ const renderBuilds = new Map();
 // Read the checked parts directly: during a render they are disabled, and a disabled input is left
 // out of FormData, which would make a fresh render look outdated.
 const buildSignature = () => [...options.querySelectorAll('input:checked')].map(({ name, value }) => `${name}=${value}`).join('&')
-  + `|${bodyStyle.value}|${vehicleName.value.trim()}|${productKey()}`;
+  + `|${bodyStyle.value}|${vehicleName.value.trim()}|${productKey()}|${byId('scene-original').checked ? 'original' : 'studio'}`;
 // The photos a render depends on: the main photo for a preview, the whole set and layout for a final.
 const photoKey = (view) => (view === 'sheet' ? `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}|${planMode()}` : sourceUrl);
 const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey(view);
@@ -2015,6 +2015,7 @@ byId('model-dialog-skip').addEventListener('click', () => modelDialog.close());
 
 byId('detect-vehicle').addEventListener('click', () => void detectVehicle());
 build.addEventListener('model-lab-change', () => updateControls());
+byId('scene-original').addEventListener('change', () => updateControls());
 // The check is a suggestion like the rest of the detection: the studio can overrule it for this set.
 byId('keep-photos').addEventListener('click', () => {
   photosOverride = true;
@@ -2230,11 +2231,12 @@ build.addEventListener('submit', async (event) => {
     request.set('progress-id', id);
     progress = trackRenderProgress(id, local);
     updateControls();
-    const plan = output === 'sheet' ? viewPlan() : null;
+    // Keep original photo edits the main photo alone; the other photos only help as references.
+    const plan = output === 'sheet' && !byId('scene-original').checked ? viewPlan() : null;
     if (plan?.error) throw new Error(plan.error);
     const shown = shownAngles(plan);
     if (shown) request.set('rear-visible', shown.some((id) => REAR_ANGLES.has(id)) ? 'on' : 'off');
-    const panels = output === 'sheet' ? sourcePanels(plan) : null;
+    const panels = output === 'sheet' && !byId('scene-original').checked ? sourcePanels(plan) : null;
     const angles = panels ? selectedAngles() : [];
     const layout = panels ? await createSourceLayout(panels) : null;
     if (layout) request.set('layout', layout);
