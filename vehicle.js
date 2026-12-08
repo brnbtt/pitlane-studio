@@ -432,7 +432,9 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
   // is required, in every protocol: a missing one would otherwise read as "no car in the photo".
   // The value is checked, not the `type` field, so a provider that renames its envelope still passes.
   const unanswered = Object.entries(questions).some(([name, question]) => {
-    if (name.startsWith('angle_')) return false;
+    // Angles and the same-car question are optional: a missing answer to either is "unknown", not
+    // a failed recognition, and the studio handles both.
+    if (name.startsWith('angle_') || name === 'same_model') return false;
     const answer = answers[name];
     return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
   });

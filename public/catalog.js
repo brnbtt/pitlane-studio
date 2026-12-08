@@ -200,12 +200,14 @@ export const categories = [
     // A checkbox under the choices: the chosen spoiler (or the factory one) in gloss black.
     toggle: { id: 'black', label: 'Gloss black' },
     options: [
+      // `bodies` lists the body styles each spoiler is offered on; with no body style chosen the
+      // design bay offers the sedan's (the server still accepts any spoiler for an unknown body).
+      // A GT wing on uprights looks bolted on over a tailgate; those cars get a roof spoiler.
       { id: 'original', label: 'Original' },
-      { id: 'lip', label: 'Lip' },
-      { id: 'ducktail', label: 'Ducktail', rear: 'trunk' },
-      { id: 'roof', label: 'Roof' },
-      // A GT wing on uprights looks bolted on over a tailgate; those cars get a larger roof spoiler.
-      { id: 'wing', label: 'GT wing', rear: 'trunk' }
+      { id: 'lip', label: 'Lip', bodies: ['sedan', 'coupe', 'convertible', 'hatchback', 'wagon'] },
+      { id: 'ducktail', label: 'Ducktail', bodies: ['sedan', 'coupe', 'convertible'] },
+      { id: 'roof', label: 'Roof', bodies: ['hatchback', 'suv', 'wagon', 'van'] },
+      { id: 'wing', label: 'GT wing', bodies: ['sedan', 'coupe', 'convertible', 'pickup'] }
     ]
   },
   {
