@@ -1340,7 +1340,11 @@ function applyDetectedAngles(sent, angles) {
     if (anglePending.delete(file)) changed = true;
     if (photos[index] !== file) return;
     const angle = answers[position];
-    if (angle && !angleTouched.has(file)) {
+    // Each photo is read on its own, so the model can hand the same angle to two of them. A second
+    // photo with an angle another one already holds stays unread and asks for a choice, instead of
+    // silently breaking the four-view plan later.
+    const takenElsewhere = () => photos.some((other) => other !== file && angleChoice.get(other) === angle);
+    if (angle && !angleTouched.has(file) && !takenElsewhere()) {
       if (angleUnread.delete(file)) changed = true;
       angleRead.add(file);
       if (angleChoice.get(file) === angle) return;
@@ -1722,6 +1726,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   }
   const target = photo;
   const bodyTouchedBefore = bodyTouched;
+  // A name typed while the model reads belongs to the studio, not to the answer; and a photo-check
+  // verdict from a set that has been replaced since must never set the mismatch warning.
+  const nameBefore = vehicleName.value.trim();
+  const setBefore = photoKey('preview');
   const button = byId('detect-vehicle');
   const help = byId('vehicle-help');
   const suggestions = byId('vehicle-suggestions');
@@ -1768,8 +1776,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     else if (!local && [401, 403].includes(response.status)) void engineMode.refreshFoundry();
     if (!response.ok || !result) throw new Error(result?.error || 'The car could not be recognized.');
     applyDetectedAngles(sent, result.angles);
-    // A quiet photo check only updates the warning; it never touches the identity fields.
+    // A quiet photo check only updates the warning; it never touches the identity fields. A set
+    // replaced while the check ran is not this answer's set, so it keeps its own state.
     if (checkPhotos) {
+      if (setBefore !== photoKey('preview')) return;
       photosMismatch = sameModelVerdict(result?.sameModel);
       if (photosMismatch) {
         suggestions.hidden = true;
@@ -1818,7 +1828,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
         askForModel(result);
       }
     } else {
-      vehicleName.value = result.vehicle.slice(0, MAX_VEHICLE_NAME);
+      // Only fill the field when the studio has not typed in it during the read.
+      if (vehicleName.value.trim() === nameBefore) vehicleName.value = result.vehicle.slice(0, MAX_VEHICLE_NAME);
       vehicleDetected = true;
       // A confident answer folds the fields into the card; a make without its model keeps them open.
       vehicleExpanded = photosMismatch || !result.model;
@@ -2303,7 +2314,9 @@ build.addEventListener('submit', async (event) => {
   let message;
   let progress;
   try {
-    const id = crypto.randomUUID();
+    // `crypto.randomUUID` only exists on a secure origin; over http://<lan-ip> the render would
+    // otherwise fail before it starts.
+    const id = crypto.randomUUID?.() ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
     request.set('progress-id', id);
     progress = trackRenderProgress(id, local);
     updateControls();
@@ -2347,6 +2360,8 @@ build.addEventListener('submit', async (event) => {
     }
     progress.saving();
     const blob = await response.blob();
+    // A proxy error page arrives as a 200 with an HTML body: never show it as a render or store it.
+    if (!blob.type.startsWith('image/') || !blob.size) throw new Error('The studio received something other than an image. Try again.');
     // The chosen parts travel with the render, so History can apply this exact build again. The
     // write is not awaited: the render is ready on screen, and a slow or full database must never
     // leave the studio stuck on "Saving render…".

@@ -8,6 +8,8 @@ const picker = byId('render-history-picker');
 const details = byId('render-history-details');
 const image = byId('render-history-image');
 const download = byId('render-history-download');
+const fullSize = byId('render-history-full');
+const openFrame = byId('render-history-open');
 const copyButton = byId('render-history-copy');
 const applyButton = byId('render-history-apply');
 const clearButton = byId('render-history-clear');
@@ -221,7 +223,7 @@ function flash(button, label) {
 function showEntry() {
   clearImage();
   const record = records.find(({ id }) => String(id) === picker.value);
-  entry.hidden = download.hidden = !record;
+  entry.hidden = download.hidden = fullSize.hidden = openFrame.hidden = !record;
   copyButton.hidden = applyButton.hidden = clearButton.hidden = !records.length;
   if (!record) return;
   // Older records have no cost or time at all; `== null` covers both null and undefined so the
@@ -233,12 +235,16 @@ function showEntry() {
     // A record whose image could not be stored still lists; it just has nothing to show. The
     // picker stays visible, or the dialog would have no way back to another render.
     details.textContent += ' - preview not stored';
-    image.hidden = download.hidden = copyButton.hidden = true;
+    image.hidden = openFrame.hidden = download.hidden = fullSize.hidden = copyButton.hidden = true;
     return;
   }
   image.hidden = false;
+  openFrame.hidden = fullSize.hidden = false;
   imageUrl = URL.createObjectURL(record.blob);
   image.src = imageUrl;
+  // The image opens at full size in its own tab: the dialog shows it fitted, never at 100%.
+  openFrame.href = imageUrl;
+  fullSize.href = imageUrl;
   download.href = imageUrl;
   download.download = `pitlane-${typeLabel(record).toLowerCase()}-${record.id}.png`;
 }
