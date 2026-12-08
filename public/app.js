@@ -819,10 +819,7 @@ function updateControls(message) {
   for (const button of engineButtons) button.disabled = Boolean(rendering) || detectingVehicle;
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
-  // The check needs a render on screen and a decision model that can read it.
-  const hasRender = resultUrls.has('preview') || resultUrls.has('sheet');
-  byId('check-render').hidden = !hasRender || !engine.recognition || Boolean(rendering);
-  if (!fixesFromCheck.length) byId('check-render-label').textContent = 'Check';
+
   const anglesKnown = !anglesPending() && !anglesUnread();
   // The layout is only sent by a final that is not in original-scene mode: the preview and that
   // final decide rear visibility from the photos alone, so the plan must not gate them.
@@ -2308,18 +2305,17 @@ function trackRenderProgress(id, local) {
   };
 }
 
-// The render check. The decision model compares the image on screen with the build and names the
-// defects; a second press re-renders with those corrections, and nothing else, as the change.
+// The render check runs by itself after every render. The decision model compares the image with
+// the build; when it is sure about a defect, the studio renders once more with those corrections
+// and nothing else, so the result on screen is the checked one. One correction pass per render:
+// the corrected image is not checked again, which keeps a bad check from looping.
 let fixesFromCheck = [];
-const checkButton = byId('check-render');
-const checkLabel = byId('check-render-label');
-const checkBlob = async () => {
-  const view = compareTarget;
-  const url = resultUrls.get(view);
-  if (!url) return null;
-  const response = await fetch(url);
-  return response.ok ? response.blob() : null;
-};
+let autoFixOnce = false;
+// The image the check runs on, set by the render that just finished; and the note the correction
+// leaves for the next render's status line.
+let checked = null;
+let checkNote = '';
+const FIX_NAMES = { plate: 'plate', wheels: 'wheel size', frame: 'framing', body: 'parts' };
 // A short, plain description of the build: the relay caps this text at 160 characters.
 const buildText = () => {
   const changed = Object.entries(currentParts())
@@ -2331,39 +2327,31 @@ const buildText = () => {
     });
   return (changed.length ? changed.join(', ') : 'stock car, no parts changed').slice(0, 160);
 };
-checkButton.addEventListener('click', async () => {
-  if (rendering) return;
-  if (fixesFromCheck.length) {
-    // Already checked: this press applies the corrections, as a normal render.
-    renderButton.click();
-    return;
-  }
-  const blob = await checkBlob();
-  if (!blob) return;
+async function checkRender(blob, output) {
+  if (!engine.recognition || autoFixOnce) return null;
   const request = new FormData();
   request.append('photo', new File([blob], 'render.png', { type: blob.type }));
   request.set('build', buildText());
-  checkButton.disabled = true;
-  byId('render-help').textContent = 'Checking the render against the build…';
   try {
     const response = await fetch('/api/verify-render', { method: 'POST', body: request });
     const result = await response.json().catch(() => null);
-    if (!response.ok || !result) throw new Error(result?.error || 'The check could not run.');
-    const names = { plate: 'plate', wheels: 'wheel size', frame: 'framing', body: 'parts' };
-    if (!result.issues.length) {
-      byId('render-help').textContent = 'Check: nothing wrong found.';
-    } else {
-      fixesFromCheck = result.issues;
-      checkLabel.textContent = 'Fix';
-      checkButton.title = `Re-render fixing: ${result.issues.map((id) => names[id] ?? id).join(', ')}`;
-      byId('render-help').textContent = `Check found ${result.issues.map((id) => names[id] ?? id).join(', ')}. Press Fix to render again with those corrections.`;
-    }
-  } catch (error) {
-    byId('render-help').textContent = error.message;
-  } finally {
-    checkButton.disabled = false;
+    if (!response.ok || !result) return null;
+    if (!result.issues.length) return 'Check: nothing wrong found.';
+    const names = result.issues.map((id) => FIX_NAMES[id] ?? id).join(', ');
+    // Ask for the corrected image once, through the normal submit path; the note rides along to
+    // the next render's status line.
+    fixesFromCheck = result.issues;
+    autoFixOnce = true;
+    checkNote = `Check fixed ${names}.`;
+    byId('render-help').textContent = `Check found ${names}: rendering the corrected image…`;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    (output === 'sheet' ? byId('render-sheet') : renderButton).click();
+    return null;
+  } catch {
+    // A failed check is not a failed render: stay silent.
+    return null;
   }
-});
+}
 
 build.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -2388,8 +2376,11 @@ build.addEventListener('submit', async (event) => {
     if (value) request.set(field, value);
   }
   request.set('vehicle', vehicleName.value);
-  // A re-render after the check carries the defects it found; they are used once.
-  if (fixesFromCheck.length) request.set('fixes', fixesFromCheck.join(','));
+  // A re-render after the check carries the defects it found; they are used once, and only the
+  // automatic correction uses them. A fresh build from the studio starts a new check cycle.
+  const applyingFixes = fixesFromCheck.length > 0;
+  if (!applyingFixes) autoFixOnce = false;
+  if (applyingFixes) request.set('fixes', fixesFromCheck.join(','));
   fixesFromCheck = [];
   const signature = buildSignature();
   const parts = currentParts();
@@ -2479,12 +2470,21 @@ build.addEventListener('submit', async (event) => {
     lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers }, bubbles: true }));
     // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
     message = output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '';
+    // The check runs on the image just shown, so the studio never sits on an unchecked render.
+    checked = { blob, output };
   } catch (error) {
     message = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
   } finally {
     progress?.stop();
     rendering = null;
+    if (checkNote) message = `${checkNote} ${message}`.trim();
+    checkNote = '';
     updateControls(message);
+    if (checked) {
+      const { blob, output: view } = checked;
+      checked = null;
+      void checkRender(blob, view).then((note) => { if (note) byId('render-help').textContent = note; });
+    }
   }
 });
 
