@@ -183,16 +183,30 @@ async function addModelLab() {
     'border:1px solid var(--line-strong)', 'border-radius:8px',
     'background:var(--card)', 'box-shadow:var(--shadow)'
   ].join(';');
+  // The label sits on the border, like an outlined field: it is a legend cut into the frame.
+  if (!byId('lab-field-styles')) {
+    const style = document.createElement('style');
+    style.id = 'lab-field-styles';
+    style.textContent = `
+      .lab-field { position: relative; display: block; }
+      .lab-field > span { position: absolute; top: -7px; left: 10px; z-index: 1; padding: 0 5px;
+        border-radius: 2px; background: var(--card); color: var(--accent); font-size: 11px; letter-spacing: .04em; }
+      .lab-field > select { width: 100%; min-width: 0; border: 1px solid var(--accent); border-radius: 8px;
+        background: var(--card); }
+      .lab-field > select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    `;
+    document.head.append(style);
+  }
   lab.innerHTML = `
     <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
-    <label class="micro" for="lab-model-final">Final render model</label>
-    <select id="lab-model-final" aria-label="Final render model" style="width:100%;min-width:0"></select>
-    <label class="micro" for="lab-quality-final">Final quality</label>
-    <select id="lab-quality-final" aria-label="Final GPT quality" style="width:100%;min-width:0"></select>
-    <label class="micro" for="lab-model-preview">Preview model</label>
-    <select id="lab-model-preview" aria-label="Preview model" style="width:100%;min-width:0"></select>
-    <label class="micro" for="lab-decision-model">Vehicle decision model</label>
-    <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
+    <label class="lab-field" for="lab-model-final"><span>Final render model</span>
+      <select id="lab-model-final" aria-label="Final render model"></select></label>
+    <label class="lab-field" for="lab-quality-final"><span>Final quality</span>
+      <select id="lab-quality-final" aria-label="Final GPT quality"></select></label>
+    <label class="lab-field" for="lab-model-preview"><span>Preview model</span>
+      <select id="lab-model-preview" aria-label="Preview model"></select></label>
+    <label class="lab-field" for="lab-decision-model"><span>Vehicle decision model</span>
+      <select id="lab-decision-model" aria-label="Vehicle decision model"></select></label>
     <p class="help" id="lab-summary" aria-live="polite" hidden
        style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>`;
   document.body.append(lab);
