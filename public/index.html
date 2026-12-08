@@ -42,7 +42,6 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6Z"/></symbol>
     <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M10 3.5 11.6 8a3 3 0 0 0 1.9 1.9L18 11.5 13.5 13a3 3 0 0 0-1.9 1.9L10 19.5 8.4 15A3 3 0 0 0 6.5 13L2 11.5 6.5 10A3 3 0 0 0 8.4 8Z"/><path d="M18.5 2.5v4M16.5 4.5h4M19 16v3.5M17.25 17.75h3.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -63,11 +62,11 @@
       </div>
       <div class="build-title">
         <p class="build-name" id="build-name">New build</p>
-        <p class="build-meta" id="mod-count">0 mods</p>
       </div>
-      <div class="history" role="group" aria-label="Build history">
+      <div class="history" role="group" aria-label="History">
         <button type="button" class="icon-button" id="undo" disabled title="Undo part change (Ctrl+Z)" aria-label="Undo part change"><svg class="icon"><use href="#i-undo"/></svg></button>
         <button type="button" class="icon-button" id="redo" disabled title="Redo part change (Ctrl+Shift+Z)" aria-label="Redo part change"><svg class="icon"><use href="#i-redo"/></svg></button>
+        <button type="button" class="icon-button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history" title="Render history"><svg class="icon"><use href="#i-history"/></svg></button>
       </div>
       <div class="topbar-end">
         <button type="button" class="ghost-button" id="present" title="Show the image full screen for the client"><svg class="icon"><use href="#i-present"/></svg>Present</button>
@@ -148,16 +147,6 @@
           </div>
         </div>
       </details>
-
-      <section class="panel renders-panel" aria-labelledby="renders-title">
-        <div class="panel-title">
-          <h2 id="renders-title">Renders</h2>
-        </div>
-        <button type="button" class="button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history"><svg class="icon"><use href="#i-history"/></svg>Render history</button>
-        <p class="panel-sub">Previews and finals saved in this browser.</p>
-      </section>
-
-      <button type="button" class="icon-button rail-toggle" id="rail-toggle" aria-expanded="true" aria-controls="rail" title="Collapse the photo panel" aria-label="Collapse the photo panel"><svg class="icon"><use href="#i-collapse"/></svg></button>
     </aside>
 
     <main class="stage" aria-labelledby="stage-title">
@@ -205,7 +194,10 @@
 
     <aside class="customize" aria-labelledby="customize-title">
       <form id="build">
-        <h2 class="customize-title" id="customize-title">Customize</h2>
+        <div class="customize-head">
+          <h2 class="customize-title" id="customize-title">Customize</h2>
+          <span class="count" id="mod-count">0 mods</span>
+        </div>
         <fieldset id="options" aria-label="Car customizations"></fieldset>
         <div class="render-tools">
           <section class="engine-panel" id="local-engine" aria-label="Local setup" hidden>

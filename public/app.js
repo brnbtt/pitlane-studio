@@ -750,7 +750,7 @@ summaryAll.addEventListener('click', () => {
   updateSummaryOverflow();
 });
 new ResizeObserver(updateSummaryOverflow).observe(summaryList);
-// The rail changes width when it collapses or the window is resized; the car drawing follows.
+// The car drawing follows the rail width when the window is resized.
 new ResizeObserver(() => fitVehicleArt()).observe(document.querySelector('.vehicle-card'));
 
 byId('copy-build').addEventListener('click', async (event) => {
@@ -2278,14 +2278,6 @@ byId('fit').addEventListener('click', (event) => {
   event.currentTarget.setAttribute('aria-pressed', String(fill));
 });
 
-// The photo rail collapses to give the stage more room.
-byId('rail-toggle').addEventListener('click', (event) => {
-  const collapsed = byId('app').classList.toggle('rail-collapsed');
-  const label = collapsed ? 'Show the photo panel' : 'Collapse the photo panel';
-  event.currentTarget.setAttribute('aria-expanded', String(!collapsed));
-  event.currentTarget.setAttribute('aria-label', label);
-  event.currentTarget.title = label;
-});
 for (const button of viewButtons) button.addEventListener('click', () => showView(button.dataset.view));
 
 function trackRenderProgress(id, local) {

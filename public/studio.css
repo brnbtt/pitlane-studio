@@ -153,7 +153,6 @@ input[type=file]:focus-visible + * {
   height: 100vh;
   min-height: 640px;
 }
-.app.rail-collapsed { grid-template-columns: 0px minmax(0, 1fr) clamp(300px, 19vw, 380px); }
 
 .topbar {
   grid-area: top;
@@ -169,7 +168,6 @@ input[type=file]:focus-visible + * {
 .mark { width: 30px; height: 17px; fill: currentColor; }
 .build-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-left: 8px; }
 .build-name { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
-.build-meta { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
 .history { display: flex; gap: 6px; }
 .topbar-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .divider { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
@@ -398,8 +396,6 @@ select:disabled, input[type=text]:disabled { opacity: .55; cursor: default; }
   background: var(--rail);
 }
 .rail > .panel + .panel { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.rail-collapsed .rail > :not(.rail-toggle) { display: none; }
-.rail-collapsed .rail { padding: 0; overflow: visible; border-right: 0; }
 .photo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .photo-tile {
   position: relative;
@@ -588,11 +584,6 @@ details[open] > summary .chevron { rotate: 180deg; }
 .vehicle-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
 .vehicle-suggestions button { min-height: 30px; font-size: 13px; }
 .help.error { color: var(--error); }
-.renders-panel .button { width: 100%; margin-top: 10px; }
-.renders-panel .panel-sub { margin-top: 6px; }
-.rail-toggle { flex: none; align-self: flex-start; margin-top: auto; border-radius: 50%; }
-/* Above the viewport's own bottom-left tools (Previous preview), which it used to cover. */
-.rail-collapsed .rail-toggle { position: fixed; left: 12px; bottom: 56px; z-index: 5; rotate: 180deg; }
 
 /* ---- Stage ------------------------------------------------------------------------------- */
 
@@ -803,7 +794,8 @@ details[open] > summary .chevron { rotate: 180deg; }
 
 .customize { grid-area: side; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--card); }
 #build { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.customize-title { padding: 14px 14px 12px; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+.customize-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 14px 12px; }
+.customize-title { font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
 #options { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .menu-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 14px; }
 .menu-groups button {
@@ -1236,13 +1228,12 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
 
 @media (max-width: 1180px) {
   .app { grid-template-columns: 220px minmax(0, 1fr) 272px; }
-  .app.rail-collapsed { grid-template-columns: 0px minmax(0, 1fr) 272px; }
   .engine-status span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar { gap: 12px; }
   .menu-groups button .icon { width: 22px; height: 22px; }
 }
 @media (max-width: 900px) {
-  .app, .app.rail-collapsed {
+  .app {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto;
     grid-template-areas: "top" "stage" "side" "rail";
@@ -1250,8 +1241,6 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   }
   .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
   .rail { padding: 16px 12px; overflow: visible; border: 0; border-top: 1px solid var(--line); }
-  .rail-toggle { display: none; }
-  .rail-collapsed .rail > :not(.rail-toggle) { display: revert; }
   .viewport { flex: none; aspect-ratio: 16 / 10; min-height: 0; }
   .photo-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .customize { border: 0; border-top: 1px solid var(--line); }
@@ -1274,7 +1263,7 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   .viewport-tools { right: 12px; left: 12px; }
   .photo-grid { grid-template-columns: 1fr 1fr; }
   .summary-panel { padding: 12px; }
-  .customize-title, .section-head { padding-inline: 12px; }
+  .customize-head, .section-head { padding-inline: 12px; }
   .menu-groups, .menu-panels { padding-inline: 12px; }
   .render-tools { padding-inline: 12px; }
 }
