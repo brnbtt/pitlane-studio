@@ -49,7 +49,8 @@
   --ok: #34c759;
   --warn: #f4b630;
   --error: #ff8a80;
-  --swatch-ring: #ffffff2e;
+  /* A black swatch on the dark card needs a visible edge: 3:1, not 2:1. */
+  --swatch-ring: #ffffff5c;
   /* Part drawings */
   --part-detail: #d2d2d7;
   --part-metal: #7a7a7a;
@@ -93,9 +94,12 @@
   --strong: #1d1d1f;
   --on-strong: #ffffff;
   --accent-surface: #0066cc10;
-  --warn: #b37400;
+  /* 13px warning text and the focus ring need 4.5:1 and 3:1 on this paper, not 3.9:1 and 2.8:1. */
+  --focus: #0066cc;
+  --ok: #1a7f37;
+  --warn: #8a5c00;
   --error: #c4291c;
-  --swatch-ring: #0000001f;
+  --swatch-ring: #0000006b;
   --part-detail: #424245;
   --part-metal: #b8b8bd;
   --car-icon: #6e6e73;
@@ -577,7 +581,8 @@ details[open] > summary .chevron { rotate: 180deg; }
 .renders-panel .button { width: 100%; margin-top: 10px; }
 .renders-panel .panel-sub { margin-top: 6px; }
 .rail-toggle { flex: none; align-self: flex-start; margin-top: auto; border-radius: 50%; }
-.rail-collapsed .rail-toggle { position: fixed; left: 12px; bottom: 12px; z-index: 5; rotate: 180deg; }
+/* Above the viewport's own bottom-left tools (Previous preview), which it used to cover. */
+.rail-collapsed .rail-toggle { position: fixed; left: 12px; bottom: 56px; z-index: 5; rotate: 180deg; }
 
 /* ---- Stage ------------------------------------------------------------------------------- */
 
@@ -585,7 +590,9 @@ details[open] > summary .chevron { rotate: 180deg; }
 /* The views float over the photo as one group of pills, centered at the top, with Compare beside
    them; a dark backing keeps them readable on any photo. A view with nothing to show yet is left
    out, and the group hides while Original is the only view. */
-.stage-bar { position: absolute; top: 12px; left: 50%; z-index: 5; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); translate: -50% 0; }
+.stage-bar { position: absolute; top: 12px; left: 50%; z-index: 5; display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); justify-content: center; translate: -50% 0; }
+/* On a narrow viewport the pills still cannot shrink: let them scroll instead of being cut off. */
+.view-switch { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .stage-bar:not(:has(button:not(:disabled, [hidden], [data-view=original]))) { display: none; }
 .view-switch { gap: 2px; padding: 3px; border-radius: 999px; background: #1d1d1f; }
 .view-switch button { min-width: 0; min-height: 28px; padding: 0 12px; border-radius: 999px; color: #ffffffbf; font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -987,6 +994,16 @@ details[open] > summary .chevron { rotate: 180deg; }
 .card-art svg { width: 100%; height: 100%; max-width: 72px; }
 .wide .card-art svg { max-width: 100%; }
 .kit .card-art { color: var(--ink); }
+/* The car drawings are rasters (public/car-*, kit-*, livery-*): fit them whole, never crop. */
+img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fit: contain; border-radius: 0; user-select: none; }
+.card-art img.car-art { max-width: 72px; }
+.wide .card-art img.car-art { max-width: 100%; }
+.part-icon img.car-art { border-radius: 0; object-fit: contain; }
+.vehicle-art img.car-art { width: 64px; height: 34px; }
+/* The drawings are dark gray: on the dark theme #car-lift (index.html) brightens the car, not the
+   part. It goes on the raster only: filtering the whole diagram would also lift the blue clearance
+   marks of the ride-height drawing into cyan. */
+:root:not([data-theme=light]) :is(img.car-art, .card-art svg image, .part-icon svg image) { filter: url(#car-lift); }
 
 /* ---- Part drawings ---------------------------------------------------------------------- */
 /* public/part-art.js carries geometry only; these classes give it the theme's colors, so one
