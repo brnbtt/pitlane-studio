@@ -249,10 +249,14 @@ async function addModelLab() {
   // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI and
   // FLUX have no such setting. Each button has its own, so the final's effort sits under the final
   // model instead of under the preview.
+  // GPT quality buys output image tokens, so the cost tracks them: 272 at low, 1,056 at medium and
+  // 4,160 at high for a 1024² image, against the table's per-token output rate. The multiplier is
+  // those tokens over low, which is the part of the bill the quality changes; input tokens stay the
+  // same and add a fixed amount on top.
   const fillQuality = (select, which) => {
-    for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
-      const option = new Option(value, value);
-      option.title = `${which} quality · ${value} · ${note}`;
+    for (const [value, tokens, label] of [['low', 272, 'cheapest'], ['medium', 1056, 'more detail'], ['high', 4160, 'most detail']]) {
+      const option = new Option(`${value} · ~${(tokens / 272).toFixed(tokens === 272 ? 0 : 1)}×`, value);
+      option.title = `${which} quality · ${label} · about ${tokens} output image tokens per 1024² image, ${(tokens / 272).toFixed(1)}× the low cost`;
       select.add(option);
     }
     select.value = ['low', 'medium', 'high'].includes(config.imageQuality) ? config.imageQuality : 'low';
