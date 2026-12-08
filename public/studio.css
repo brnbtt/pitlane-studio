@@ -466,15 +466,17 @@ select:disabled, input[type=text]:disabled { opacity: .55; cursor: default; }
   border: 1px solid #ffffff47;
   border-radius: var(--radius-small);
   background-color: #1d1d1ff2;
-  background-image: linear-gradient(45deg, transparent 50%, #ffffffcc 50%), linear-gradient(135deg, #ffffffcc 50%, transparent 50%);
+  /* A drawn caret, not two gradient triangles: on a 26px pill the triangles read as a solid block. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 4.4 6 7.8l3.4-3.4' fill='none' stroke='%23ffffff' stroke-opacity='.82' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+  background-size: 12px 12px;
   color: #fff;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.2;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  background-position: right 12px center, right 7px center;
 }
 .tile-angle:hover { background-color: #2c2c30; }
 /* A pending read or a photo without an angle reads as a placeholder, not as a chosen value. */
@@ -510,7 +512,7 @@ select:disabled, input[type=text]:disabled { opacity: .55; cursor: default; }
   position: static;
   width: 100%;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 2px;
   justify-content: center;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
@@ -1144,12 +1146,16 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
 }
 .render-actions .label { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.25; }
 .render-actions .label .icon { width: 14px; height: 14px; }
-.render-actions small { max-width: 100%; color: inherit; font-size: 13px; line-height: 1.25; opacity: .85; }
+.render-actions small { max-width: 100%; color: inherit; font-size: 13px; line-height: 1.25; }
 .render-actions button:not(:disabled):active { transform: scale(.98); }
 #render:not(:disabled):hover { background: var(--control-hover); }
 #render-sheet { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 #render-sheet:not(:disabled):hover { border-color: var(--accent-hover); background: var(--accent-hover); }
-.render-actions button:disabled { opacity: .45; }
+/* A disabled action goes quiet instead of fading the accent: at 45% the blue was still the
+   loudest thing on the screen and its white label sat at 1.86:1. Outline only, muted label, so it
+   sits on the card at 4.9:1 (light) and 5.9:1 (dark) and reads as unavailable. */
+.render-actions button:disabled { border-color: var(--line); background: transparent; color: var(--muted); }
+#render-sheet:disabled { border-color: var(--line); background: transparent; color: var(--muted); }
 .render-tools .help { margin-top: 8px; line-height: 1.4; }
 .render-tools .help:empty { display: none; }
 

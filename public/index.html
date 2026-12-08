@@ -101,6 +101,8 @@
         <div class="photo-links">
           <label for="photo" class="text-button" id="load-label" hidden>Replace all</label>
         </div>
+        <!-- The upload error sits under the grid that caused it, before the layout picker. -->
+        <p id="photo-error" class="error photo-error" role="alert"></p>
         <!-- Shown with two or more photos: the final uses the client's photos, or a 2×2 sheet where the model draws the missing angles. -->
         <fieldset class="final-views" id="final-views" disabled>
           <legend>Final layout</legend>
@@ -113,7 +115,6 @@
           <p class="plan-summary" id="panel-plan" role="status" hidden></p>
         </fieldset>
         <p id="layout-error" class="error photo-error" role="alert"></p>
-        <p id="photo-error" class="error photo-error" role="alert"></p>
       </section>
 
       <details class="panel vehicle-panel" id="vehicle-panel" open>

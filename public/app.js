@@ -1351,12 +1351,12 @@ const angleSent = (file) => anglePending.has(file) || angleUnread.has(file);
 // warning and the plan stay honest until the studio knows which views it has.
 const anglesPending = () => photos.some((file) => anglePending.has(file));
 const anglesUnread = () => photos.some((file) => angleUnread.has(file) && !angleChoice.has(file));
-// The picker states: a stored angle, "Detecting…" while the model reads it, or "Choose angle" after
+// The picker states: a stored angle, "Reading" while the model reads it, or "Choose" after
 // a read came back empty. Neither placeholder is a value the studio can pick back.
 function syncAngleSelect(select, file) {
   select.querySelector('option[data-placeholder]')?.remove();
   const chosen = angleChoice.get(file);
-  const placeholder = anglePending.has(file) ? 'Detecting…' : !chosen && angleUnread.has(file) ? 'Choose angle' : null;
+  const placeholder = anglePending.has(file) ? 'Reading' : !chosen && angleUnread.has(file) ? 'Choose' : null;
   select.classList.toggle('unset', Boolean(placeholder));
   if (!placeholder) {
     if (chosen) select.value = chosen;
@@ -1645,7 +1645,10 @@ async function loadPhotos(event) {
     const adding = !replaced;
     const limit = MAX_CAR_PHOTOS;
     if ((adding ? photos.length : 0) + files.length > limit) {
-      throw new Error(adding ? `Up to ${limit} photos per car: add at most ${limit - photos.length} more.` : `Choose at most ${limit} photos of the same car.`);
+      const room = limit - photos.length;
+      throw new Error(adding
+        ? (room > 0 ? `Up to ${limit} photos per car: add at most ${room} more.` : `Up to ${limit} photos per car. Remove one to add another.`)
+        : `Choose at most ${limit} photos of the same car.`);
     }
     const prepared = [];
     for (const upload of files) {
@@ -1796,7 +1799,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
   const order = [mainIndex, ...photos.map((_, index) => index).filter((index) => index !== mainIndex)].slice(0, MAX_DECISION_PHOTOS);
   const sent = order.map((index) => ({ index, file: photos[index] }));
   // Everything from here on runs inside the try: a throw while marking the photos pending or
-  // redrawing the controls must never leave `detectingVehicle` true or a photo stuck on Detecting…,
+  // redrawing the controls must never leave `detectingVehicle` true or a photo stuck on Reading,
   // so the catch releases the photos and the finally always runs.
   detectingVehicle = true;
   try {
@@ -1806,7 +1809,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       help.classList.remove('error');
       help.textContent = model ? `Reading the car with ${model}…` : 'Reading the car…';
     }
-    // Every photo the model reads says "Detecting…" unless its angle was read before or picked by
+    // Every photo the model reads says "Reading" unless its angle was read before or picked by
     // hand. A filename guess is dropped here: the read decides, and only an empty answer leaves the
     // photo unread (asking for a choice) instead of guessed again.
     for (const { file } of sent) {
