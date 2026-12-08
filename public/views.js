@@ -5,10 +5,12 @@ import { FOUR_VIEW_PANELS, VIEW_ANGLES } from './catalog.js';
 // quarter-view patterns come first and need a "3/4", "quarter", "left" or "right"; a bare "rear"
 // or "front" is the straight view. Words are matched whole, so "hatchback" or "background" is not
 // read as "back" and "inside" is not read as "side".
-const QUARTER = String.raw`[ \-]*(?:34|3[ \-]?4|quarter|left|right|esq\w*|dir\w*)`;
+// The quarter marker may be glued to the word ("rear34", "traseira3-4"), so the hint word ends on
+// "not a letter" rather than a word boundary, which would fail between "rear" and "34".
+const QUARTER = String.raw`(?![a-zà-ú])[ \-]*(?:34|3[ \-]?[/]?[ \-]?4|quarter|left|right|esq\w*|dir\w*)`;
 const ANGLE_HINTS = [
-  ['front34', new RegExp(String.raw`\b(?:front|frente|dianteir\w*)\b` + QUARTER)],
-  ['rear34', new RegExp(String.raw`\b(?:rear|traseir\w*|tr[aá]s|back)\b` + QUARTER)],
+  ['front34', new RegExp(String.raw`\b(?:front|frente|dianteir\w*)` + QUARTER)],
+  ['rear34', new RegExp(String.raw`\b(?:rear|traseir\w*|tr[aá]s|back)` + QUARTER)],
   ['side', /\b(?:side|lateral|lado|perfil|profile)\b/],
   ['front', /\b(?:front|frente|dianteir\w*)\b/],
   ['rear', /\b(?:rear|traseir\w*|tr[aá]s|back)\b/]

@@ -432,9 +432,10 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
   // is required, in every protocol: a missing one would otherwise read as "no car in the photo".
   // The value is checked, not the `type` field, so a provider that renames its envelope still passes.
   const unanswered = Object.entries(questions).some(([name, question]) => {
-    // Angles and the same-car question are optional: a missing answer to either is "unknown", not
-    // a failed recognition, and the studio handles both.
-    if (name.startsWith('angle_') || name === 'same_model') return false;
+    // Angles, the same-car question, the body style and the family are optional: each has a
+    // designed "unknown" answer downstream (null body, null family, null sameModel), so a silent
+    // model must not throw away a recognition the studio already paid for.
+    if (name.startsWith('angle_') || name === 'same_model' || name === 'body' || name === 'model') return false;
     const answer = answers[name];
     return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
   });
@@ -654,7 +655,7 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
   const second = await decide(request, (references) => ({ market: 'Brazil', make: make.name, preview: references[0] }), {
     model: {
       type: 'choice',
-      instructions: `Which ${make.name} model family is the car shown in \`preview\`? The body style has already been read from the photos: use it to tell family variants apart (a hatchback is not the sedan version of the same name). Ignore the color, the trim and the engine of the photographed car.`,
+      instructions: `Which ${make.name} model family is the car shown in \`preview\`? ${body ? 'The body style has already been read from the photos: use it to tell family variants apart (a hatchback is not the sedan version of the same name).' : 'Read the body style from the photo to tell family variants apart.'} Ignore the color, the trim and the engine of the photographed car.`,
       criteria: modelCriteria
     }
   }, [jpegs[0]]);

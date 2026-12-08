@@ -34,10 +34,19 @@ function openHistory() {
 async function historyRequest(mode, operate) {
   const db = await openHistory();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction('renders', mode);
-    const request = operate(transaction.objectStore('renders'));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = () => reject(transaction.error ?? request.error);
+    let request;
+    let transaction;
+    try {
+      transaction = db.transaction('renders', mode);
+      request = operate(transaction.objectStore('renders'));
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    // A helper may delete many keys and return nothing: `request` is undefined there, and reading
+    // `.result` off it would throw inside oncomplete and leave the promise pending for ever.
+    transaction.oncomplete = () => resolve(request?.result);
+    transaction.onabort = () => reject(transaction.error ?? request?.error);
   });
 }
 
@@ -45,27 +54,38 @@ async function historyRequest(mode, operate) {
 // stops saving silently, which looks like a broken history.
 const MAX_RECORDS = 40;
 
+const decodeModel = (value) => {
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 export async function saveRender(blob, headers, { output, vehicle, parts }) {
-  const model = headers.get('X-Pitlane-Model');
   const costBasis = headers.get('X-Pitlane-Cost-Basis');
-  const save = () => historyRequest('readwrite', (store) => store.add({
+  const record = {
     blob, output, vehicle, parts, createdAt: Date.now(),
-    model: model ? decodeURIComponent(model) : '',
+    model: decodeModel(headers.get('X-Pitlane-Model')),
     seconds: headers.get('X-Pitlane-Seconds'),
     cost: headers.get('X-Pitlane-Cost-Usd'),
-    // GPT models take an effort setting; MAI and FLUX have none, so the header is absent there.
+    // GPT models take a quality setting; MAI and FLUX have none, so the header is absent there.
     quality: headers.get('X-Pitlane-Quality'),
     outputOnly: costBasis === 'output-only', local: costBasis === 'local'
-  }));
+  };
+  const save = () => historyRequest('readwrite', (store) => store.add(record));
   try {
     await save();
   } catch (error) {
-    // A full store throws QuotaExceededError. Drop the oldest renders and try once more, so the log
-    // keeps working instead of refusing every render from then on.
-    await pruneOldest(Math.ceil(MAX_RECORDS / 4));
+    // Only a full store is worth fixing by dropping old renders; any other failure would throw
+    // again and would have cost the log ten records for nothing.
+    if (error?.name !== 'QuotaExceededError') throw error;
+    await pruneOldest(MAX_RECORDS - 10);
     await save();
   }
-  await pruneOldest(0);
+  // The trailing prune is housekeeping: a failure there must not report the saved render as lost.
+  await pruneOldest(MAX_RECORDS).catch(() => {});
   selectNewest = true;
   if (dialog.open) void refreshHistory();
 }
@@ -210,11 +230,13 @@ function showEntry() {
   const time = record.seconds ? `, ${record.seconds} s` : '';
   details.textContent = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} quality` : ''}${time}, ${cost}`;
   if (!record.blob) {
-    // A record whose image could not be stored still lists; it just has nothing to show.
+    // A record whose image could not be stored still lists; it just has nothing to show. The
+    // picker stays visible, or the dialog would have no way back to another render.
     details.textContent += ' - preview not stored';
-    entry.hidden = download.hidden = copyButton.hidden = true;
+    image.hidden = download.hidden = copyButton.hidden = true;
     return;
   }
+  image.hidden = false;
   imageUrl = URL.createObjectURL(record.blob);
   image.src = imageUrl;
   download.href = imageUrl;

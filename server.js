@@ -23,23 +23,43 @@ import { approvedFoundryToken, foundryAccessStatus, foundryRelay, requestFoundry
 // the catalog is edited by hand a few times a day.
 // PITLANE_CATALOG lets the tests point the server at a scratch copy they can edit safely.
 const catalogUrl = process.env.PITLANE_CATALOG ? pathToFileURL(process.env.PITLANE_CATALOG) : new URL('./public/catalog.js', import.meta.url);
-let catalogCache = { version: 0, module: null };
+let catalogCache = { version: '', module: null };
 async function currentCatalog() {
-  const { mtimeMs } = await stat(catalogUrl);
-  if (mtimeMs !== catalogCache.version) {
+  let version;
+  try {
+    const info = await stat(catalogUrl);
+    // Size as well as the timestamp: two writes inside the same timestamp tick would otherwise
+    // keep validating against the previous catalog.
+    version = `${info.mtimeMs}:${info.size}`;
+  } catch (error) {
+    console.error(`${catalogUrl.pathname} could not be read:`, error.message);
+    throw new RequestError(500, 'The catalog file could not be read. Check PITLANE_CATALOG or public/catalog.js.');
+  }
+  // A broken catalog is remembered too: it is re-imported only when the file changes, so a
+  // half-saved file does not log and retry on every request.
+  if (version !== catalogCache.version) {
     try {
-      catalogCache = { version: mtimeMs, module: await import(`${catalogUrl.href}?v=${mtimeMs}`) };
+      catalogCache = { version, module: await import(`${catalogUrl.href}?v=${encodeURIComponent(version)}`) };
     } catch (error) {
+      catalogCache = { version, module: null };
       console.error(`${catalogUrl.pathname} failed to load:`, error);
       throw new RequestError(500, 'The catalog failed to load. Fix public/catalog.js; the studio log has the error.');
     }
   }
+  if (!catalogCache.module) throw new RequestError(500, 'The catalog failed to load. Fix public/catalog.js; the studio log has the error.');
   return catalogCache.module;
 }
 
 const port = Number(process.env.PORT || 3000);
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(`PORT must be a number between 0 and 65535, got "${process.env.PORT}".`);
+  process.exit(1);
+}
 const apiKey = process.env.OPENAI_API_KEY?.trim();
-const useMai = ['AZURE_MAI_RESOURCE', 'AZURE_MAI_DEPLOYMENT', 'AZURE_MAI_PREVIEW_DEPLOYMENT', 'AZURE_MAI_API_KEY'].some(key => process.env[key]?.trim());
+// MAI is a different Azure resource from the OpenAI one. Any single MAI value used to switch the
+// whole studio to MAI, so a leftover key made a fully configured OpenAI studio fail with a
+// confusing 503; the resource is the value that actually decides.
+const useMai = Boolean(process.env.AZURE_MAI_RESOURCE?.trim());
 const prefix = useMai ? 'AZURE_MAI' : 'AZURE_OPENAI';
 const azureApiKey = process.env[`${prefix}_API_KEY`]?.trim();
 const azureResource = process.env[`${prefix}_RESOURCE`]?.trim() || '';
@@ -111,8 +131,10 @@ async function imageServiceHeaders({ azure, key, family }) {
 }
 
 function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(data));
+  if (res.writableEnded) return;
+  const body = JSON.stringify(data);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
 }
 
 // Both POST routes only accept a request made by the studio page itself, never another site.
@@ -122,16 +144,28 @@ function assertSameOrigin(req) {
   }
 }
 
-async function readForm(req, limit = (3 + MAX_REFERENCE_PHOTOS) * MAX_PHOTO_BYTES + 16 * 1024, tooLarge = 'The upload exceeds the limit for the source photos and their layout.', wrongType = 'Send a car photo with the build sheet.') {
+// The render form can carry a layout, a main photo, the reference and angle photos and one product
+// photo per part; the cap has to cover that whole set, or a request the server itself accepts is
+// refused while it is still arriving.
+async function readForm(req, limit = (2 + MAX_REFERENCE_PHOTOS + 8) * MAX_PHOTO_BYTES + 32 * 1024, tooLarge = 'The upload exceeds the limit for the photos, product images and layout.', wrongType = 'Send a car photo with the build sheet.') {
   const contentType = req.headers['content-type'] || '';
-  if (!contentType.startsWith('multipart/form-data;')) {
+  // Media types are case-insensitive, and a client may omit the space after the semicolon.
+  if (!/^multipart\/form-data\b/i.test(contentType)) {
     throw new RequestError(415, wrongType);
+  }
+  // A declared length over the cap is refused before a byte is read, instead of after the browser
+  // has pushed the whole upload and the socket is abandoned mid-stream.
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > limit) {
+    req.resume();
+    throw new RequestError(413, tooLarge);
   }
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
     if (total > limit) {
+      req.destroy();
       throw new RequestError(413, tooLarge);
     }
     chunks.push(chunk);
@@ -405,7 +439,9 @@ function progressReporter(id, res) {
   // The response ending, success or failure, is what makes the id reusable: no 409 for twenty
   // minutes after a failed render that the studio retries.
   res?.once('close', () => { job.active = false; });
-  setTimeout(() => renderProgress.delete(id), 20 * 60_000).unref();
+  // Only this job's own timer may delete the entry: a retry that reuses the id within 20 minutes
+  // would otherwise be erased by the previous job's timer.
+  setTimeout(() => { if (renderProgress.get(id) === job) renderProgress.delete(id); }, 20 * 60_000).unref();
   return (progress) => { job.progress = progress; };
 }
 
@@ -547,13 +583,15 @@ async function renderCar(req, res, mode) {
   // EXIF only. Every other path here re-encodes with the rotation applied; sending the stored
   // pixels while asking for the displayed size gives a sideways or squashed car. Rotate once,
   // which also drops the camera and GPS tags before the photo leaves the workstation.
-  if (referenceSizes[0]?.orientation > 1) {
+  // The main photo is not always the first image: a multi-view final puts the composed layout
+  // first. Rotating the wrong one left the real photo sideways next to an upright sheet.
+  const mainIndex = layouts.length;
+  if (referenceSizes[mainIndex]?.orientation > 1) {
     try {
-      const bytes = Buffer.from(await photos[0].arrayBuffer());
-      const upright = await sharp(bytes).rotate().jpeg({ quality: 95 }).toBuffer();
-      const { width, height } = await sharp(upright).metadata();
-      photos[0] = new File([upright], photos[0].name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
-      referenceSizes[0] = { width, height, orientation: 1 };
+      const bytes = Buffer.from(await photos[mainIndex].arrayBuffer());
+      const { data, info } = await sharp(bytes).rotate().jpeg({ quality: 95 }).toBuffer({ resolveWithObject: true });
+      photos[mainIndex] = new File([data], photos[mainIndex].name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+      referenceSizes[mainIndex] = { width: info.width, height: info.height, orientation: 1 };
     } catch {
       throw new RequestError(400, 'Could not read the main photo. Load it again.');
     }
@@ -591,6 +629,9 @@ async function renderCar(req, res, mode) {
   // 16:9 afterwards like every final. Other services keep the 16:9 input.
   // Four-view and studio-view sheets still ask for a 2×2 16:9 layout and keep the framed input.
   const gptSingle = !local && service.family === 'gpt' && output === 'sheet' && !originalScene && !plan && !multiView;
+  // An original-scene final is not framed either, and it is resized back to the photo's own
+  // dimensions; asking the model for a different aspect there squashes the car.
+  const gptOriginal = !local && service.family === 'gpt' && originalScene;
   if (output === 'sheet' && !originalScene && !gptSingle) {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
@@ -615,7 +656,7 @@ async function renderCar(req, res, mode) {
   } else {
     const primaryName = multiView ? 'source-layout' : 'car';
     report({ message: 'Waiting for the image service…' });
-    const size = gptSingle ? gptSizeFor(referenceSizes[0]) : undefined;
+    const size = gptSingle || gptOriginal ? gptSizeFor(referenceSizes[mainIndex]) : undefined;
     ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality, size }));
   }
   report({ message: 'Preparing the finished image…' });

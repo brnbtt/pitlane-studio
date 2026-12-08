@@ -56,6 +56,9 @@ let photosMismatch = false;
 let photosOverride = false;
 // A conservative gate: a false block is worse than a missed warning, so only a strong answer flips it.
 const SAME_MODEL_MIN = 0.35;
+// null is "the model did not answer", never "different cars": Number(null) is 0, which used to
+// block every render with a mismatch the user could not fix.
+const sameModelVerdict = (score) => Number.isFinite(score) && score < SAME_MODEL_MIN && !photosOverride;
 let rendering = null;
 let loadingPhoto = false;
 
@@ -804,15 +807,25 @@ function updateControls(message) {
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
   const anglesKnown = !anglesPending() && !anglesUnread();
+  // The layout is only sent by a final that is not in original-scene mode: the preview and that
+  // final decide rear visibility from the photos alone, so the plan must not gate them.
+  const originalScene = byId('scene-original').checked;
+  const plan = originalScene ? null : viewPlan();
   // A build whose only change sits on the bumper's rear face renders nothing when no view shows
-  // it, and the server refuses it: say so here instead of spending the request.
+  // it, and the server refuses it: say so here instead of spending the request. Unknown angles are
+  // not "no rear view": the server is told nothing then and accepts the request.
+  const rearViews = (views) => {
+    const rear = shownAngles(views);
+    return rear === null ? null : rear.some((id) => REAR_ANGLES.has(id));
+  };
   const rearFaceOnly = fittedParts().length > 0 && fittedParts().every(({ category }) => category.rearFaceOnly);
-  const nothingToShow = rearFaceOnly && photo && !(shownAngles(viewPlan()) ?? []).some((id) => REAR_ANGLES.has(id));
-  renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch || nothingToShow;
-  const plan = viewPlan();
+  const nothingToShow = (views) => rearFaceOnly && photo && rearViews(views) === false;
+  const previewHidden = nothingToShow(null);
+  const sheetHidden = nothingToShow(plan);
+  renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch || previewHidden;
   // A final needs a known angle for every photo: a read in flight, or a photo the model left without
   // an angle, holds it back, while the quick preview does not depend on the angles at all.
-  sheetButton.disabled = renderButton.disabled || Boolean(plan?.error) || !anglesKnown;
+  sheetButton.disabled = renderButton.disabled || Boolean(plan?.error) || (!originalScene && !anglesKnown) || sheetHidden;
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
   const imageOverride = foundryLab()?.querySelector('#lab-image-model').value;
@@ -829,7 +842,7 @@ function updateControls(message) {
     else if (!engine.ready) message = engine.message;
     else if (!photo) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
-    else if (nothingToShow) message = 'The exhaust tips sit on the rear bumper, and no view here shows it. Add a rear photo for this render.';
+    else if (previewHidden || sheetHidden) message = 'The exhaust tips sit on the rear bumper, and no view here shows it. Add a rear photo for this render.';
     else if (finalReady && anglesPending()) message = 'Reading photo angles…';
     else if (finalReady && anglesUnread()) message = 'Choose the angle of each photo.';
     else message = '';
@@ -837,7 +850,8 @@ function updateControls(message) {
   byId('render-help').textContent = message;
   // The model never invents an unseen angle, so a rear part needs a photo or a panel that shows the
   // rear. The note sits on the part's row and on its summary chip, where the part is chosen.
-  const rearShown = !photo || (shownAngles(plan) ?? []).some((id) => REAR_ANGLES.has(id));
+  // Unknown is not missing: until every angle is read, no badge claims the rear is absent.
+  const rearShown = !photo || rearViews(plan) !== false;
   // Only the exhaust lives on the bumper's rear face; the diffuser shows its corner from a front
   // three-quarter view, so it is asked for and drawn there.
   const rearMissing = new Set(rearShown ? [] : fittedParts().filter(({ category }) => category.rearFaceOnly).map(({ category }) => category.id));
@@ -870,8 +884,12 @@ const planKey = () => {
   if (mode !== 'four' && mode !== 'fill') return mode;
   return `${mode}:${[photo, ...references].map((file) => angleChoice.get(file) ?? '').join(',')}`;
 };
-const photoKey = () => `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}|${planKey()}`;
-const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey();
+// A preview ignores the final layout and the original-scene final edits one photo, so only a final
+// that uses the layout keys on the plan; otherwise moving the layout radio would mark a render as
+// made from other photos without a photo or a part changing.
+const photoKey = (view) => `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}`
+  + `|${view === 'sheet' && !byId('scene-original').checked ? planKey() : ''}`;
+const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey(view);
 const outdated = (view) => renderBuilds.has(view) && (renderBuilds.get(view) !== buildSignature() || otherPhotos(view));
 const renderLabel = (view, name) => (otherPhotos(view) ? `${name}, other photos` : outdated(view) ? `${name}, earlier build` : name);
 // Before any photo the sample image stays; afterwards the current view is redrawn with fresh labels.
@@ -1745,7 +1763,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     applyDetectedAngles(sent, result.angles);
     // A quiet photo check only updates the warning; it never touches the identity fields.
     if (checkPhotos) {
-      photosMismatch = Number(result?.sameModel) < SAME_MODEL_MIN && !photosOverride;
+      photosMismatch = sameModelVerdict(result?.sameModel);
       if (photosMismatch) {
         suggestions.hidden = true;
         help.classList.add('error');
@@ -1775,7 +1793,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       updateProfileArt();
     }
     showModelOptions(result);
-    photosMismatch = Number(result.sameModel) < SAME_MODEL_MIN && !photosOverride;
+    photosMismatch = sameModelVerdict(result.sameModel);
     const rival = Array.isArray(result.alternatives) && result.alternatives.length ? Number(result.alternatives[0].probability) || 0 : 0;
     const mismatchNote = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
     if (confidence < 0.6 || confidence - rival < 0.15) {
@@ -2273,7 +2291,7 @@ build.addEventListener('submit', async (event) => {
   request.set('vehicle', vehicleName.value);
   const signature = buildSignature();
   const parts = currentParts();
-  const madeFrom = { url: sourceUrl, key: photoKey() };
+  const madeFrom = { url: sourceUrl, key: photoKey(output) };
   rendering = output;
   let message;
   let progress;
