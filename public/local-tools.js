@@ -179,7 +179,7 @@ async function addModelLab() {
   lab.setAttribute('aria-label', 'Model lab');
   lab.style.cssText = [
     'position:fixed', 'left:12px', 'top:64px', 'z-index:1001', 'width:380px', 'max-width:calc(100vw - 2rem)',
-    'display:grid', 'gap:.45rem', 'padding:.7rem',
+    'display:grid', 'gap:1rem', 'padding:1rem .7rem .75rem',
     'border:1px solid var(--line-strong)', 'border-radius:8px',
     'background:var(--card)', 'box-shadow:var(--shadow)'
   ].join(';');
@@ -189,16 +189,17 @@ async function addModelLab() {
     style.id = 'lab-field-styles';
     style.textContent = `
       .lab-field { position: relative; display: block; }
-      .lab-field > span { position: absolute; top: -7px; left: 10px; z-index: 1; padding: 0 5px;
-        border-radius: 2px; background: var(--card); color: var(--accent); font-size: 11px; letter-spacing: .04em; }
-      .lab-field > select { width: 100%; min-width: 0; border: 1px solid var(--accent); border-radius: 8px;
+      .lab-field > span { position: absolute; top: -8px; left: 9px; z-index: 1; padding: 0 6px;
+        border-radius: 3px; background: var(--card); color: var(--accent);
+        font-size: 11px; line-height: 16px; letter-spacing: .04em; white-space: nowrap; }
+      .lab-field > select { width: 100%; min-width: 0; min-height: 38px; padding: 0 .55rem;
+        border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 8px;
         background: var(--card); }
       .lab-field > select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     `;
     document.head.append(style);
   }
   lab.innerHTML = `
-    <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
     <label class="lab-field" for="lab-model-final"><span>Final render model</span>
       <select id="lab-model-final" aria-label="Final render model"></select></label>
     <label class="lab-field" for="lab-quality-final"><span>Final quality</span>
