@@ -130,6 +130,50 @@ alone. Committed in small steps; nothing pushed.
 - **A detection still writes the make/model field** even if it was edited while the read ran. The
   field is guarded against a changed photo and a started render, not against typing.
 
+## Second pass (same day, 30 more reviewers, whole tree)
+
+Fixed after the first pass was committed:
+
+- `sameModel` was `null` at the API but `Number(null) === 0` in the studio, so "the model did not
+  answer" still blocked the render as a mismatch. The verdict now requires a real number.
+- The EXIF rotation ran on `photos[0]`, which is the composed layout whenever a final has one: the
+  real main photo still went out sideways. It rotates `photos[layoutCount]` now, inside 2048 px
+  (a 12 MP phone photo at q95 came out larger than the 8 MB limit it had been validated against).
+- An original-scene final asked the GPT family for `size: auto` and then stretched the answer back
+  to the photo with `fit: fill`. It now requests the photo's own shape.
+- `progressReporter`'s 20-minute timer deleted by id, so a retry that reused an id had its new job
+  erased by the old timer. The timer now checks it still owns the entry.
+- The history prune helper returned nothing, so `resolve(request.result)` threw inside
+  `oncomplete`: every save past 40 records hung for ever. It also pruned ten records on any error,
+  and a malformed `X-Pitlane-Model` threw inside the save, which the retry treated as a full store.
+- A record saved without an image hid the whole picker, leaving the dialog with no way back.
+- `views.js` needed a word boundary after the hint, so `rear34.jpg` and `front34.png` matched
+  nothing and `traseira3-4.jpg` lost its quarter. The hint now ends on "not a letter".
+- Static assets were served `max-age=3600`, which made the new ETag/304 path unreachable and showed
+  edited JavaScript for an hour. They are `no-cache` now: one 304 per file.
+- A missing `Origin` plus a cross-site `Sec-Fetch-Site` now fails the origin check; `gzip;q=0` is
+  honoured; a declared `Content-Length` over the cap is refused before the upload is read.
+- A product photo for the exhaust with `rear-visible=off` was still uploaded but never named in the
+  prompt, where the model reads an unnamed image as a photo of the car. It is not sent now.
+- A product photo could be replaced mid-render, and the product replaced the part but not the
+  Gloss black toggle.
+- A vehicle name sent as a file reached the prompt as "object File".
+
+## Still open (decisions or larger work)
+
+- **Catalog copy:** `Tire`/`Tyres` in adjacent tabs, `Aro 16` in an English UI, `Paint` covering
+  finish, livery and tint, `Sport` for the coupe. All are one-line edits with a matching README
+  update; left because they change labels the client already reads.
+- **The family question still reads one photo** (`jpegs[0]`), while the car questions read the set.
+- **Duplicate photo angles** from the model are still accepted onto two tiles; only the plan error
+  shows, naming no photo.
+- **No cancel** for a local render or a stuck photo read, and no queue depth in the progress line.
+- **Render history** stores full PNGs (30-200 MB) and decodes all of them to list; a derived WebP
+  preview per record is the fix and needs a schema change.
+- **Relay** (`foundry-relay/`): quota reserved before validation, one AbortSignal shared across
+  retries, owner route protected only by the function key, pairing budget global and anonymous.
+- **A detection still writes the make/model field** if it was edited while the read ran.
+
 ## Verification
 
 - `npm test`: 56 tests, 0 failures (was 53; three tests added for the decisions above).

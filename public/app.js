@@ -324,14 +324,23 @@ function showProductPanel(box, open) {
 }
 for (const box of productBoxes) {
   box.querySelector('.product-open').addEventListener('click', () => showProductPanel(box, true));
-  box.querySelector('.product-close').addEventListener('click', () => showProductPanel(box, boxHasProducts(box)));
+  // Closing always collapses the panel: the "Use my product" button comes back, so a part with a
+  // product can be looked at again instead of being stuck open for the rest of the session.
+  box.querySelector('.product-close').addEventListener('click', () => showProductPanel(box, false));
 }
 
 // Every part with a product goes back to Original: one choice per part, and the product wins.
 function lockProductParts() {
   for (const { part } of products.values()) {
-    const original = options.querySelector(`input[name="${partCategory(part)?.id}"][value="original"]`);
+    const category = partCategory(part);
+    const original = category && options.querySelector(`input[name="${category.id}"][value="original"]`);
     if (original) original.checked = true;
+    // The product photo replaces the part, so a toggle that colors a catalog option would be sent
+    // as a second, contradictory instruction for the same part.
+    if (category?.toggle) {
+      const box = options.querySelector(`input[name="${toggleName(category)}"]`);
+      if (box) box.checked = false;
+    }
   }
 }
 
@@ -510,7 +519,7 @@ const wheelFile = wheelBox.querySelector('#product-file');
 wheelFile.addEventListener('change', () => {
   const [file] = wheelFile.files;
   wheelFile.value = '';
-  if (file) void useWheelFile(file);
+  if (file && !rendering) void useWheelFile(file);
 });
 wheelBox.querySelector('#product-delete').addEventListener('click', () => {
   const wheel = products.get(wheelPart.id);
@@ -523,7 +532,7 @@ const kitFile = kitBox.querySelector('#kit-file');
 kitFile.addEventListener('change', () => {
   const files = [...kitFile.files];
   kitFile.value = '';
-  if (files.length) void addKitFiles(files);
+  if (files.length && !rendering) void addKitFiles(files);
 });
 // Drag and drop onto the drop zones, the wheel card or the kit list.
 for (const [zone, drop] of [
