@@ -41,10 +41,14 @@ async function historyRequest(mode, operate) {
   });
 }
 
+// Renders are full-size PNGs, so the log is pruned to the newest ones: a browser that fills up
+// stops saving silently, which looks like a broken history.
+const MAX_RECORDS = 40;
+
 export async function saveRender(blob, headers, { output, vehicle, parts }) {
   const model = headers.get('X-Pitlane-Model');
   const costBasis = headers.get('X-Pitlane-Cost-Basis');
-  await historyRequest('readwrite', (store) => store.add({
+  const save = () => historyRequest('readwrite', (store) => store.add({
     blob, output, vehicle, parts, createdAt: Date.now(),
     model: model ? decodeURIComponent(model) : '',
     seconds: headers.get('X-Pitlane-Seconds'),
@@ -53,8 +57,26 @@ export async function saveRender(blob, headers, { output, vehicle, parts }) {
     quality: headers.get('X-Pitlane-Quality'),
     outputOnly: costBasis === 'output-only', local: costBasis === 'local'
   }));
+  try {
+    await save();
+  } catch (error) {
+    // A full store throws QuotaExceededError. Drop the oldest renders and try once more, so the log
+    // keeps working instead of refusing every render from then on.
+    await pruneOldest(Math.ceil(MAX_RECORDS / 4));
+    await save();
+  }
+  await pruneOldest(0);
   selectNewest = true;
   if (dialog.open) void refreshHistory();
+}
+
+// Delete the oldest records beyond the newest `keep` (0 keeps MAX_RECORDS).
+async function pruneOldest(extra) {
+  const budget = extra ? MAX_RECORDS - extra : MAX_RECORDS;
+  const keys = await historyRequest('readonly', (store) => store.getAllKeys());
+  const stale = keys.slice(0, Math.max(0, keys.length - budget));
+  if (!stale.length) return;
+  await historyRequest('readwrite', (store) => { for (const key of stale) store.delete(key); });
 }
 
 function clearImage() {
@@ -74,6 +96,9 @@ function buildSummary(record) {
     return {
       lines: categories.map((category) => {
         const key = record.parts[category.id] ?? 'original';
+        // A client product replaces the category with `value#part:name:size:time`; the image cannot
+        // be restored from a log, but the build must still say the part was there.
+        if (String(key).includes('#')) return `${category.label}: Your product photo`;
         const option = category.options.find(({ id }) => id === key.replace(/\+$/, ''));
         if (!option) return null;
         if (category.toggle && key.endsWith('+')) return `${category.label}: ${option.label} - ${category.toggle.label}`;
@@ -92,7 +117,8 @@ const costLine = (record) => {
   const cost = record.local ? 'Local - no API charge'
     : record.cost === null || record.cost === undefined ? 'Cost unavailable'
       : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
-  const model = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} effort` : ''}`;
+  // The header carries GPT Image's quality tier, not a reasoning effort.
+  const model = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} quality` : ''}`;
   return [model, record.seconds ? `${record.seconds} s` : '', cost]
     .filter(Boolean).join(' - ');
 };
@@ -178,9 +204,17 @@ function showEntry() {
   entry.hidden = download.hidden = !record;
   copyButton.hidden = applyButton.hidden = clearButton.hidden = !records.length;
   if (!record) return;
-  const cost = record.local ? 'Local, no API charge' : record.cost === null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
-  const time = record.seconds === null ? '' : `, ${record.seconds} s`;
-  details.textContent = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} effort` : ''}${time}, ${cost}`;
+  // Older records have no cost or time at all; `== null` covers both null and undefined so the
+  // line never reads "Est. $undefined USD".
+  const cost = record.local ? 'Local, no API charge' : record.cost == null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const time = record.seconds ? `, ${record.seconds} s` : '';
+  details.textContent = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} quality` : ''}${time}, ${cost}`;
+  if (!record.blob) {
+    // A record whose image could not be stored still lists; it just has nothing to show.
+    details.textContent += ' - preview not stored';
+    entry.hidden = download.hidden = copyButton.hidden = true;
+    return;
+  }
   imageUrl = URL.createObjectURL(record.blob);
   image.src = imageUrl;
   download.href = imageUrl;
@@ -276,12 +310,15 @@ applyButton.addEventListener('click', () => {
   flash(applyButton, 'Build applied');
 });
 // Clearing is the one action here that throws work away, so it takes two presses: the first arms
-// it, the second inside 2.5 s deletes every saved render in this browser.
+// it, the second inside the flash's 2 s deletes every saved render in this browser. The two
+// windows are the same on purpose: once the label reads "Clear history" again, a press must never
+// delete anything.
+const CLEAR_ARM_MS = 2000;
 let clearArmedAt = 0;
 clearButton.addEventListener('click', async () => {
   if (!records.length) return;
   const now = Date.now();
-  if (now - clearArmedAt > 2500) {
+  if (now - clearArmedAt > CLEAR_ARM_MS) {
     clearArmedAt = now;
     flash(clearButton, 'Press again to clear');
     return;

@@ -1,5 +1,5 @@
 import { groupIcons, partIcons } from './part-art.js';
-import { vehicleSide, vehicleSidePart, vehicleSpoiler, vehicleTop } from './vehicle-art.js';
+import { kitArt, vehicleMini, vehicleSide, vehicleSidePart, vehicleTop } from './vehicle-art.js';
 import { assignDefaultAngles, buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
@@ -66,14 +66,13 @@ const PROFILE_PARTS = {
   'livery.stripes': (profile) => vehicleTop(profile, 'stripes'),
   'livery.side': (profile) => vehicleSide(profile, { stripe: true }),
   'livery.roof': (profile) => vehicleTop(profile, 'roof'),
-  ...Object.fromEntries(['original', 'lip', 'ducktail', 'roof', 'wing']
-    .map((part) => [`spoiler.${part}`, (profile) => vehicleSpoiler(profile, part)])),
   ...Object.fromEntries([
     ['original', 0], ['lifted', 40], ['street', -20], ['track', -35], ['slammed', -60],
   ].map(([option, deltaMm]) => [`stance.${option}`, (profile) => vehicleSide(profile, { heightDelta: deltaMm })])),
-  'skirts.original': (profile) => vehicleSide(profile),
-  'skirts.street': (profile) => vehicleSidePart(profile, 'street'),
-  'skirts.blades': (profile) => vehicleSidePart(profile, 'blades'),
+  ...Object.fromEntries([['skirts', 'original'], ['skirts', 'street'], ['skirts', 'blades'], ['fenders', 'original'],
+    ['fenders', 'flares'], ['fenders', 'widebody'], ['spoiler', 'original'], ['spoiler', 'lip'], ['spoiler', 'ducktail'],
+    ['spoiler', 'roof'], ['spoiler', 'wing']]
+    .map(([group, kind]) => [`${group}.${kind}`, (profile) => vehicleSidePart(profile, group, kind)])),
 };
 const profileArt = PROFILE_PARTS;
 const profileCards = [];
@@ -84,18 +83,23 @@ function updateProfileArt() {
   updateRearOptions();
 }
 
-// Options that only exist on one rear shape (a ducktail needs a trunk lid) hide on the other;
-// a hidden choice that was selected falls back to Original.
+// Options offered on some body styles only (a ducktail needs a trunk lid, an SUV takes a roof
+// spoiler) hide on the others; a hidden choice that was selected falls back to Original.
 function updateRearOptions() {
-  const rear = BODY_STYLES.find(({ id }) => id === bodyStyle.value)?.rear;
+  // With no body style chosen the cards show the sedan, so the sedan's options are offered.
+  const style = bodyStyle.value && bodyStyle.value !== 'auto' ? bodyStyle.value : 'sedan';
   for (const category of categories) {
-    for (const option of category.options.filter((choice) => choice.rear)) {
+    for (const option of category.options.filter((choice) => choice.bodies)) {
       const input = options.querySelector(`input[name="${category.id}"][value="${option.id}"]`);
       if (!input) continue;
-      const fits = !rear || rear === option.rear;
+      const fits = option.bodies.includes(style);
       input.closest('.choice').hidden = !fits;
       if (!fits && input.checked) {
         options.querySelector(`input[name="${category.id}"][value="original"]`).checked = true;
+        // The spoiler's Gloss black checkbox belongs to the spoiler it was ticked for; resetting
+        // the spoiler must not leave a painted factory spoiler behind.
+        const toggle = category.toggle && options.querySelector(`input[name="${toggleName(category)}"]`);
+        if (toggle) toggle.checked = false;
         options.dispatchEvent(new Event('change'));
       }
     }
@@ -197,7 +201,7 @@ for (const category of categories) {
     art.className = 'card-art';
     const key = `${category.id}.${option.id}`;
     const draw = profileArt[key];
-    const icon = partIcons[key];
+    const icon = kitArt[key] ?? partIcons[key];
     if (draw) profileCards.push({ art, draw });
     else if (icon) art.innerHTML = icon;
     else if (category.swatches) {
@@ -750,22 +754,23 @@ function updateVehicleSummary() {
   byId('vehicle-title').textContent = name || (photo ? 'Make and model not set' : 'No car loaded');
   byId('vehicle-body').hidden = !style || style.id === 'auto';
   byId('vehicle-body').textContent = style?.label ?? '';
-  byId('vehicle-art').innerHTML = vehicleSide(bodyStyle.value || 'coupe');
+  byId('vehicle-art').innerHTML = vehicleMini(bodyStyle.value || 'coupe');
 }
 
 // One line above the render buttons says whether the screen shows the current build.
 function updateRenderState(changes) {
   const state = byId('render-state');
   const text = byId('render-state-text');
-  const signature = buildSignature();
   let mode = '';
   if (rendering) {
     mode = 'busy';
     text.textContent = rendering === 'sheet' ? 'Generating final…' : 'Rendering preview…';
   } else if (!photo) text.textContent = 'Load a photo to start';
   else if (!changes) text.textContent = 'Stock build. Pick a part to render';
-  else if (renderBuilds.get('sheet') === signature) { mode = 'current'; text.textContent = 'Final matches this build'; }
-  else if (renderBuilds.get('preview') === signature) { mode = 'current'; text.textContent = 'Preview matches this build'; }
+  // `outdated` also covers the photos and the layout, so a render made from another photo set is
+  // never reported as matching this build.
+  else if (renderBuilds.has('sheet') && !outdated('sheet')) { mode = 'current'; text.textContent = 'Final matches this build'; }
+  else if (renderBuilds.has('preview') && !outdated('preview')) { mode = 'current'; text.textContent = 'Preview matches this build'; }
   else { mode = 'pending'; text.textContent = 'Changes not rendered'; }
   state.className = `render-state ${mode}`;
 }
@@ -799,7 +804,11 @@ function updateControls(message) {
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
   const anglesKnown = !anglesPending() && !anglesUnread();
-  renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch;
+  // A build whose only change sits on the bumper's rear face renders nothing when no view shows
+  // it, and the server refuses it: say so here instead of spending the request.
+  const rearFaceOnly = fittedParts().length > 0 && fittedParts().every(({ category }) => category.rearFaceOnly);
+  const nothingToShow = rearFaceOnly && photo && !(shownAngles(viewPlan()) ?? []).some((id) => REAR_ANGLES.has(id));
+  renderButton.disabled = busy || !engine.ready || !photo || !changes || photosMismatch || nothingToShow;
   const plan = viewPlan();
   // A final needs a known angle for every photo: a read in flight, or a photo the model left without
   // an angle, holds it back, while the quick preview does not depend on the angles at all.
@@ -820,6 +829,7 @@ function updateControls(message) {
     else if (!engine.ready) message = engine.message;
     else if (!photo) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
+    else if (nothingToShow) message = 'The exhaust tips sit on the rear bumper, and no view here shows it. Add a rear photo for this render.';
     else if (finalReady && anglesPending()) message = 'Reading photo angles…';
     else if (finalReady && anglesUnread()) message = 'Choose the angle of each photo.';
     else message = '';
@@ -828,7 +838,9 @@ function updateControls(message) {
   // The model never invents an unseen angle, so a rear part needs a photo or a panel that shows the
   // rear. The note sits on the part's row and on its summary chip, where the part is chosen.
   const rearShown = !photo || (shownAngles(plan) ?? []).some((id) => REAR_ANGLES.has(id));
-  const rearMissing = new Set(rearShown ? [] : fittedParts().filter(({ category }) => category.rearOnly).map(({ category }) => category.id));
+  // Only the exhaust lives on the bumper's rear face; the diffuser shows its corner from a front
+  // three-quarter view, so it is asked for and drawn there.
+  const rearMissing = new Set(rearShown ? [] : fittedParts().filter(({ category }) => category.rearFaceOnly).map(({ category }) => category.id));
   for (const [id, { panel }] of partRows) panel.classList.toggle('needs-rear', rearMissing.has(id));
   for (const chip of byId('build-summary').querySelectorAll('button[data-category]')) {
     const missing = rearMissing.has(chip.dataset.category);
@@ -850,9 +862,16 @@ const renderBuilds = new Map();
 // out of FormData, which would make a fresh render look outdated.
 const buildSignature = () => [...options.querySelectorAll('input:checked')].map(({ name, value }) => `${name}=${value}`).join('&')
   + `|${bodyStyle.value}|${vehicleName.value.trim()}|${productKey()}|${byId('scene-original').checked ? 'original' : 'studio'}`;
-// The photos a render depends on: the main photo for a preview, the whole set and layout for a final.
-const photoKey = (view) => (view === 'sheet' ? `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}|${planMode()}` : sourceUrl);
-const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey(view);
+// The photos and the layout a render depends on. A preview sends every other photo as a reference
+// too, and a four-view final sends the angle it picked for each photo, so both belong in the key:
+// changing either must mark the render as made from other photos and an earlier layout.
+const planKey = () => {
+  const mode = planMode();
+  if (mode !== 'four' && mode !== 'fill') return mode;
+  return `${mode}:${[photo, ...references].map((file) => angleChoice.get(file) ?? '').join(',')}`;
+};
+const photoKey = () => `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}|${planKey()}`;
+const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey();
 const outdated = (view) => renderBuilds.has(view) && (renderBuilds.get(view) !== buildSignature() || otherPhotos(view));
 const renderLabel = (view, name) => (otherPhotos(view) ? `${name}, other photos` : outdated(view) ? `${name}, earlier build` : name);
 // Before any photo the sample image stays; afterwards the current view is redrawn with fresh labels.
@@ -876,6 +895,11 @@ function showView(view) {
   byId('view-stamp').hidden = comparing || showingSources;
   if (comparing) byId('before').src = renderSources.get(target) ?? sourceUrl;
   else byId('before').removeAttribute('src');
+  // The left side is the photo for a preview and the composed source sheet for a final.
+  if (comparing) {
+    const source = renderSources.get(target) ?? sourceUrl;
+    byId('compare').querySelector('.before-tag').textContent = source && source !== sourceUrl ? 'Source sheet' : 'Original photo';
+  }
   if (comparing) byId('compare').querySelector('.after-tag').textContent = renderLabel(target, target === 'sheet' ? 'Final' : 'AI preview');
   // Read by the dev page's Copy log, so a log never pairs a render with a build it was not made with.
   byId('result-tools').dataset.outdated = ['preview', 'sheet'].filter(outdated).join(' ');
@@ -966,6 +990,11 @@ byId('previous-preview').addEventListener('click', (event) => {
   event.currentTarget.setAttribute('aria-pressed', String(showingPrevious));
   vehicle.src = showingPrevious ? previousPreview : resultUrls.get('preview');
   byId('view-stamp').textContent = showingPrevious ? 'Previous preview' : renderLabel('preview', 'AI preview');
+  // Download what is on screen: the previous preview while it is shown, the current one otherwise.
+  const shown = showingPrevious ? previousPreview : resultUrls.get('preview');
+  byId('download').href = shown;
+  byId('download').download = showingPrevious ? 'pitlane-concept-previous.png' : 'pitlane-concept.png';
+  byId('download').setAttribute('aria-disabled', String(!shown));
 });
 function dropPreviousPreview() {
   const url = previousPreview;
@@ -2054,7 +2083,23 @@ options.addEventListener('change', () => {
 const partsState = () => [...options.querySelectorAll('input:checked')].map(({ name, value }) => `${name}=${value}`);
 const buildHistory = [partsState()];
 let historyIndex = 0;
+// Restoring a snapshot rewrites the inputs; that is not a new step to record, and the body-style
+// filter must run again before the state is read, or an undo can restore an option the current
+// body style does not take (a Ducktail on an SUV), which the server then refuses.
+let restoring = false;
+function restoreBuild(apply) {
+  restoring = true;
+  try {
+    apply();
+    lockProductParts();
+    updateRearOptions();
+  } finally {
+    restoring = false;
+  }
+  options.dispatchEvent(new Event('change'));
+}
 function recordHistory() {
+  if (restoring) return;
   const state = partsState();
   if (state.join('&') === buildHistory[historyIndex].join('&')) return;
   buildHistory.splice(historyIndex + 1, Infinity, state);
@@ -2070,10 +2115,9 @@ function stepHistory(step) {
   if (rendering || index < 0 || index >= buildHistory.length) return;
   historyIndex = index;
   const checked = new Set(buildHistory[index]);
-  for (const input of options.querySelectorAll('input[type=radio], input[type=checkbox]')) input.checked = checked.has(`${input.name}=${input.value}`);
-  // The part the client's product replaces stays on Original whatever the history says.
-  lockProductParts();
-  options.dispatchEvent(new Event('change'));
+  restoreBuild(() => {
+    for (const input of options.querySelectorAll('input[type=radio], input[type=checkbox]')) input.checked = checked.has(`${input.name}=${input.value}`);
+  });
 }
 byId('undo').addEventListener('click', () => stepHistory(-1));
 byId('redo').addEventListener('click', () => stepHistory(1));
@@ -2090,19 +2134,25 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('history-apply-build', (event) => {
   const parts = event.detail?.parts;
   if (!parts || rendering) return;
-  for (const category of categories) {
-    const key = parts[category.id];
-    if (key === undefined) continue;
-    const input = options.querySelector(`input[name="${category.id}"][value="${key.replace(/\+$/, '')}"]`);
-    if (input) input.checked = true;
-    if (category.toggle) {
-      const box = options.querySelector(`input[name="${toggleName(category)}"]`);
-      if (box) box.checked = key.endsWith('+');
+  let applied = true;
+  restoreBuild(() => {
+    for (const category of categories) {
+      const key = parts[category.id];
+      if (key === undefined) continue;
+      // A record made with a client product stores `value#part:name:size:time`; the image cannot be
+      // restored, so the suffix is dropped and the category keeps its plain option.
+      const plain = String(key).replace(/#.*$/, '');
+      const toggled = plain.endsWith('+');
+      const input = options.querySelector(`input[name="${category.id}"][value="${plain.replace(/\+$/, '')}"]`);
+      if (input) input.checked = true;
+      else applied = false;
+      if (category.toggle) {
+        const box = options.querySelector(`input[name="${toggleName(category)}"]`);
+        if (box) box.checked = toggled;
+      }
     }
-  }
-  lockProductParts();
-  options.dispatchEvent(new Event('change'));
-  event.detail.applied = true;
+  });
+  event.detail.applied = applied;
 });
 
 // Present shows the image alone, full screen; the corner button keeps the viewport tools.
@@ -2222,7 +2272,7 @@ build.addEventListener('submit', async (event) => {
   request.set('vehicle', vehicleName.value);
   const signature = buildSignature();
   const parts = currentParts();
-  const madeFrom = { url: sourceUrl, key: photoKey(output) };
+  const madeFrom = { url: sourceUrl, key: photoKey() };
   rendering = output;
   let message;
   let progress;
@@ -2271,15 +2321,14 @@ build.addEventListener('submit', async (event) => {
     }
     progress.saving();
     const blob = await response.blob();
-    let historyIssue = '';
-    // The chosen parts travel with the render, so History can apply this exact build again.
-    try {
-      await saveRender(blob, response.headers, {
-        output, vehicle: String(request.get('vehicle')).trim(), parts: { ...parts },
-      });
-    } catch {
-      historyIssue = 'Could not save this render in history. Download it to keep a copy.';
-    }
+    // The chosen parts travel with the render, so History can apply this exact build again. The
+    // write is not awaited: the render is ready on screen, and a slow or full database must never
+    // leave the studio stuck on "Saving render…".
+    void saveRender(blob, response.headers, {
+      output, vehicle: String(request.get('vehicle')).trim(), parts: { ...parts },
+    }).catch(() => {
+      byId('render-help').textContent = 'Could not save this render in history. Download it to keep a copy.';
+    });
     const previous = resultUrls.get(output);
     // The preview this one replaces stays available as Previous preview.
     const previousSource = renderSources.get(output);
@@ -2304,7 +2353,7 @@ build.addEventListener('submit', async (event) => {
     showView(output);
     lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers }, bubbles: true }));
     // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
-    message = historyIssue || (output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '');
+    message = output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '';
   } catch (error) {
     message = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
   } finally {
