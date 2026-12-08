@@ -547,15 +547,15 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 details[open] > summary .chevron { rotate: 180deg; }
 /* The car as a quiet card: its side drawing, then its name over its body style. With a name, the
    card toggles editing; a small round button in its corner shows a pencil, or a check while open. */
-.vehicle-card { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 10px; padding: 10px; border-radius: var(--radius); background: var(--silhouette); transition: background .15s ease; }
+.vehicle-card { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-top: 10px; padding: 10px; border-radius: var(--radius); background: var(--silhouette); transition: background .15s ease; }
 .vehicle-card.editable { cursor: pointer; }
 .vehicle-card.editable:hover { background: color-mix(in srgb, var(--silhouette) 88%, var(--ink)); }
 /* Two lines: the name (or what is missing), then the body style. Both are always shown: the fields
    below are an editor, not the place where the car is read. */
 .vehicle-card > div { display: grid; gap: 3px; min-width: 0; }
 .vehicle-art { display: grid; place-items: center; color: var(--car-icon); }
-.vehicle-art svg { width: 52px; height: auto; max-height: 30px; }
-.vehicle-art img.car-art { width: 52px; height: 30px; }
+.vehicle-art svg { width: 48px; height: auto; max-height: 28px; }
+.vehicle-art img.car-art { width: 48px; height: 28px; }
 /* One line: the name is a label, not a paragraph. A long one is ellipsized, never broken in two. */
 .vehicle-title { display: block; overflow: hidden; color: var(--ink-2); font-size: 13px; line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
 .vehicle-card.named .vehicle-title { color: var(--ink); font-size: 14px; font-weight: 600; letter-spacing: -.01em; }

@@ -49,8 +49,10 @@ let detectingVehicle = false;
 // added mid-read still get their own answer instead of the tile defaults.
 let photoCheckPending = false;
 let vehicleDetected = false;
-// Vehicle details shows its fields (true) or only the summary card with Edit (false).
-let vehicleExpanded = true;
+// Vehicle details shows its fields (true) or only the summary card with Edit (false). It starts
+// folded: with no photo there is nothing to recognise, so the body style and make and model are the
+// studio's own choice and open only when asked for.
+let vehicleExpanded = false;
 let bodyTouched = false;
 let photosMismatch = false;
 // What the photo check saw on the bumpers: none | front | rear | both, or null until it answers.
@@ -1211,10 +1213,13 @@ function updateVehicleTools() {
   // answer: no name yet, a mixed photo set, a detection running or one that failed. The body style
   // and the make and model can be set before any photo.
   const named = Boolean(vehicleName.value.trim());
-  const collapsed = named && !vehicleExpanded && !photosMismatch && !detectingVehicle;
+  // Fields stay open while the car still needs an answer (a photo without a name); otherwise they
+  // follow the studio's toggle, including before any photo.
+  const collapsed = !vehicleExpanded && !photosMismatch && !detectingVehicle && (!photo || named);
   byId('vehicle-tools').hidden = collapsed;
   const edit = byId('vehicle-edit');
-  edit.hidden = !named || photosMismatch || detectingVehicle;
+  // The card is always editable: before a photo it is the way to set the car by hand.
+  edit.hidden = photosMismatch || detectingVehicle;
   const label = collapsed ? 'Edit the car' : 'Done editing';
   edit.setAttribute('aria-label', label);
   edit.title = label;
