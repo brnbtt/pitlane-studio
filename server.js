@@ -833,7 +833,7 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
       }
       if (service.azure && response.status === 404) throw new RequestError(502, `Azure could not find the image deployment “${model}”. Check the resource and deployment names in .env.`);
       if ([401, 403].includes(response.status)) throw new RequestError(502, 'Check the studio API key and its image model access.');
-      if (response.status === 429) throw new RequestError(429, 'The render limit was reached. Check the API quota or try later.');
+      if (response.status === 429) throw new RequestError(429, 'The image service is at its limit. Wait a minute and try again.');
       if (response.status === 400) {
         // The relay validates the edit itself (image count, sizes) and says why; pass that on.
         const reason = service.relay ? (await response.json().catch(() => null))?.error : null;
@@ -959,7 +959,20 @@ async function checkRender(req, res, mode) {
   } : undefined;
   let result;
   try {
-    result = await verifyRender({ file: photo, build: form.get('build') ?? '', service, onDecision });
+    // The client sends the changed categories so the follow-up can name the part that looks wrong.
+    let parts = [];
+    try {
+      const list = JSON.parse(String(form.get('build-parts') ?? '[]'));
+      if (Array.isArray(list)) parts = list
+        .filter((entry) => entry && typeof entry.label === 'string' && entry.label.trim())
+        .slice(0, 24)
+        .map((entry) => ({ label: entry.label.trim().slice(0, 60) }));
+    } catch { parts = []; }
+    // The photo check's plate answer puts the plate rule in the build; the render check must know
+    // it so a replaced PITLANE plate is expected instead of reported.
+    const plateAnswer = String(form.get('plates') ?? '');
+    const plates = ['front', 'rear', 'both', 'none'].includes(plateAnswer) ? plateAnswer : null;
+    result = await verifyRender({ file: photo, build: form.get('build') ?? '', parts, plates, service, onDecision });
   } catch (error) {
     if (error.status) throw new RequestError(error.status, error.message);
     throw new RequestError(502, 'The decision model could not check this render.');

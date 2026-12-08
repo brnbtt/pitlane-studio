@@ -580,25 +580,116 @@ export const KIT_PART_CRITERIA = {
 const MIN_PART = 0.5;
 
 // The render check: a vision question set that looks for the defects a generative edit actually
-// makes, judged against the build the studio asked for. Four predicates, one call.
+// makes, judged against the build the studio asked for. The focus is the build itself: are the
+// requested changes there and correct, and did the edit leave everything else alone. Four
+// predicates at most, one call (the relay takes at most four questions).
 const VERIFY_QUESTIONS = {
-  plate: 'Does this image show a license plate, plate lettering or a plate holder that the build did not ask for?',
-  wheels: 'Do the wheels or tires look bigger, with a larger rim or a lower sidewall, than the build asks for?',
-  frame: 'Is the car smaller, farther away, moved or cropped differently than in the first image?',
-  body: 'Is a requested change missing, or is a part or a photographed detail wrong, compared with the build?'
+  parts: 'Is a change the build asks for missing, or does a requested part look different from the build in shape, color, placement, fit or finish? A part the body hides in this view, or that appears only as a thin edge or a sliver, is not missing: judge only the portion the camera should see. A rear diffuser or exhaust tip seen from the front three-quarter or side is a sliver under the bumper, and that is correct.',
+  extra: 'Did the edit change anything the build does not ask for, such as a body panel, lamp, badge, glass, trim, wheel or tire size?',
+  frame: 'Is the car smaller, farther away, moved or cropped differently than in the first image?'
 };
+// The plate is not a build option: it follows the photographs. The check asks what the studio
+// expects there, so a replaced PITLANE plate is never called a defect.
+function plateInstructions(plates) {
+  if (plates === 'none') return 'The photographs show no plate. Does this image show a license plate, plate lettering or a plate holder that the studio did not ask for?';
+  const ends = plates === 'both' ? 'both bumpers' : plates === 'front' ? 'the front bumper' : 'the rear bumper';
+  return `The build replaces the photographed plates with the black PITLANE plate on ${ends}. Does this image show a plate that is not that black PITLANE plate, or a plate on an end where the photographs show none?`;
+}
 const MIN_DEFECT = 0.6;
-export async function verifyRender({ file, build, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
+// The follow-up descriptions map the model's choices to short phrases the studio can show.
+const FAULT_TEXTS = {
+  missing: 'is missing',
+  wrong_option: 'is the wrong option',
+  wrong_place: 'sits in the wrong place',
+  wrong_finish: 'has the wrong color or finish',
+  wrong_shape: 'has the wrong shape or size'
+};
+const BEYOND_TEXTS = {
+  body: 'A body panel or the paint changed without the build asking.',
+  lamp: 'A lamp or light changed without the build asking.',
+  badge: 'A badge or lettering changed without the build asking.',
+  glass: 'The glass or windows changed without the build asking.',
+  trim: 'A trim piece or grille changed without the build asking.',
+  wheel: 'A wheel or tire changed without the build asking.',
+  plate: 'A plate or lettering appeared without the build asking.',
+  background: 'The studio floor or background changed.'
+};
+export async function verifyRender({ file, build, parts = [], plates = null, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
   if (!service) throw new VehicleError(503, 'Configure a decision model in .env and restart to check a render.');
   const jpeg = await decisionJpeg(file);
   const request = { service, headers: await decisionHeaders(service), onDecision };
   // The relay's single-image shape carries the build as the `make` text, so one image and a short
   // description travel together.
   const state = (references) => ({ market: 'Brazil', preview: references[0], make: (String(build ?? '').trim() || 'the build in the studio').slice(0, 160) });
-  const answers = await decide(request, state, Object.fromEntries(Object.entries(VERIFY_QUESTIONS)
-    .map(([name, instructions]) => [name, { type: 'noul', instructions }])), [jpeg]);
-  const issues = Object.keys(VERIFY_QUESTIONS).filter((name) => Number(answers?.[name]?.noul) >= MIN_DEFECT);
-  return { issues };
+  // An unknown plate answer is no question at all: the studio cannot tell a replaced plate from a
+  // phantom one, so it must not report either.
+  const questions = {
+    ...Object.fromEntries(Object.entries(VERIFY_QUESTIONS).map(([name, instructions]) => [name, { type: 'noul', instructions }])),
+    ...(plates === 'none' || plates === 'front' || plates === 'rear' || plates === 'both'
+      ? { plate: { type: 'noul', instructions: plateInstructions(plates) } }
+      : {})
+  };
+  const answers = await decide(request, state, questions, [jpeg]);
+  const issues = Object.keys(questions).filter((name) => Number(answers?.[name]?.noul) >= MIN_DEFECT);
+  const detail = { part: null, beyond: null };
+  // The predicates say something is wrong; one short follow-up says which part and how, so the
+  // studio can write what happened instead of repeating the build. Only for the two defects whose
+  // label is not already specific (a plate is a plate; framing is framing).
+  const askPart = issues.includes('parts') && parts.length > 0;
+  const askBeyond = issues.includes('extra');
+  if (askPart || askBeyond) {
+    const questions = {};
+    if (askPart) {
+      questions.changed = {
+        type: 'choice',
+        instructions: 'Which requested change from the build is the one that looks wrong in the image? Pick the single part that is missing from the place this view should show it, different or badly fitted, or none. A part the body hides here, or that appears only as a thin edge, is not missing.',
+        criteria: {
+          none: 'Every requested change appears as the build describes, including parts this view only partly shows.',
+          ...Object.fromEntries(parts.slice(0, 24).map((entry, index) => [`part-${index}`, String(entry.label).slice(0, 60)]))
+        }
+      };
+      questions.fault = {
+        type: 'choice',
+        instructions: 'How is that requested change wrong?',
+        criteria: {
+          missing: 'The part is absent from the place this view should show it, not merely hidden or foreshortened.',
+          wrong_option: 'The part is a different option from the one the build asks for.',
+          wrong_place: 'The part sits in the wrong place.',
+          wrong_finish: 'The part has the wrong color or finish.',
+          wrong_shape: 'The part has the wrong shape, size or proportion.'
+        }
+      };
+    }
+    if (askBeyond) {
+      questions.beyond = {
+        type: 'choice',
+        instructions: 'What did the edit change that the build does not ask for? Pick the most visible one.',
+        criteria: {
+          none: 'Nothing outside the build changed.',
+          body: 'A body panel or the paint.',
+          lamp: 'A lamp or light.',
+          badge: 'A badge or lettering.',
+          glass: 'The glass, windows or mirrors.',
+          trim: 'A trim piece or grille.',
+          wheel: 'A wheel or tire.',
+          background: 'The studio floor or background.'
+        }
+      };
+    }
+    try {
+      const follow = await decide(request, state, questions, [jpeg]);
+      const changed = follow?.changed?.choice;
+      if (typeof changed === 'string' && changed.startsWith('part-')) {
+        const part = parts[Number(changed.slice(5))];
+        if (part) detail.part = { label: String(part.label), fault: Object.hasOwn(FAULT_TEXTS, follow?.fault?.choice) ? follow.fault.choice : null };
+      }
+      const beyond = follow?.beyond?.choice;
+      if (typeof beyond === 'string' && Object.hasOwn(BEYOND_TEXTS, beyond)) detail.beyond = beyond;
+    } catch {
+      // A failed description never fails the check itself: the generic note still names the defect.
+    }
+  }
+  return { issues, detail };
 }
 
 export async function identifyPart({ file, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {

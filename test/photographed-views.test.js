@@ -109,7 +109,7 @@ async function captureRender(files, output, panels, fields) {
 
 test('the design bay files, favicon included, are served with their types', async () => {
   const files = [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/catalog.js', 'text/javascript'], ['/views.js', 'text/javascript'],
-    ['/studio.css', 'text/css'], ['/logo.svg', 'image/svg+xml'], ['/studio-coupe.webp', 'image/webp']];
+    ['/studio.css', 'text/css'], ['/logo.svg', 'image/svg+xml']];
   for (const [path, type] of files) {
     const response = await fetch(new URL(path, url));
     assert.equal(response.status, 200, path);
@@ -1066,6 +1066,8 @@ test('the render check names the defects and the fix wording follows them', asyn
   const form = new FormData();
   form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'render.png');
   form.set('build', 'Body color Rosso, Rear spoiler Wing');
+  // The plate rule comes from the photo check: no plate means any plate is a defect.
+  form.set('plates', 'none');
   // The check makes its own decision call: take that IPC message, or it answers for the next render.
   const checked = once(server, 'message');
   const response = await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form });
@@ -1075,7 +1077,8 @@ test('the render check names the defects and the fix wording follows them', asyn
   // The corrections travel as their own block, after the build and before the closing checks.
   const { edit } = await captureRender([['photo', 'red']], 'preview', [], { paint: 'blue', fixes: 'plate,wheels' });
   assert.ok(edit.prompt.includes('This render corrects defects the studio found in the previous one'));
-  assert.ok(edit.prompt.includes('Remove every plate, plate lettering and plate holder'));
+  assert.ok(edit.prompt.includes('Match the plate rule of the build exactly'));
+  assert.ok(edit.prompt.includes('show only the black PITLANE plate on the same bumper'));
   assert.ok(edit.prompt.includes('Restore the wheel and tire size the build asks for'));
   assert.equal([...edit.prompt.matchAll(/This render corrects defects the studio/g)].length, 1, 'the block appears once');
   assert.ok(edit.prompt.indexOf('This render corrects defects') < edit.prompt.indexOf('Before finishing'), 'corrections come before the checklist');

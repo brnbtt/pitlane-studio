@@ -164,10 +164,10 @@ input[type=file]:focus-visible + * {
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-.brand { display: flex; align-items: center; gap: 8px; color: var(--brand-ink); font-size: 15px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 9px; color: var(--brand-ink); font-size: 22px; font-weight: 600; letter-spacing: -.025em; white-space: nowrap; }
 .mark { width: 30px; height: 17px; fill: currentColor; }
 .build-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-left: 8px; }
-.build-name { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
+.build-name { overflow: hidden; font-size: 20px; font-weight: 600; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
 .history { display: flex; gap: 6px; }
 .topbar-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .divider { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
@@ -214,6 +214,7 @@ input[type=file]:focus-visible + * {
 .ghost-button[aria-pressed=true] { border-color: var(--strong); background: var(--strong); color: var(--on-strong); }
 .ghost-button[aria-pressed=true]:hover { background: var(--strong); opacity: .9; }
 
+/* The toggle switches to the other appearance; a first click makes the choice explicit. */
 .theme-toggle {
   position: relative;
   display: inline-grid;
@@ -240,6 +241,26 @@ input[type=file]:focus-visible + * {
 .panel-sub.file-line { display: flex; min-width: 0; white-space: nowrap; }
 .panel-sub.file-line span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .panel-sub.file-line span:last-child { flex: none; }
+/* The render check writes what it found in the rail's free space under the car details. */
+.check-panel[hidden] { display: none; }
+.check-status { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.check-status.ok { color: var(--ok); }
+.check-status.warn { color: var(--warn); }
+.check-status.accent { color: var(--focus); }
+.check-status.error { color: var(--error); }
+.check-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.check-list li { position: relative; padding-left: 13px; }
+.check-list li::before { content: ""; position: absolute; left: 0; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+.check-actions { display: grid; gap: 6px; margin-top: 10px; }
+.check-actions #check-fix { width: 100%; }
+.check-ignore { justify-self: center; color: var(--muted); }
+.check-ignore:hover { color: var(--ink); }
+/* The same inspection state, one glance away in the build summary. */
+.inspection-dot { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--line-strong); vertical-align: 2px; }
+.inspection-dot.clear { background: var(--ok); }
+.inspection-dot.review { background: var(--warn); }
+.inspection-dot.corrected { background: var(--focus); }
+.inspection-dot.failed { background: var(--error); }
 .count { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .chip { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--chip-line); border-radius: var(--radius-small); background: var(--chip); font-size: 13px; font-weight: 500; }
 .chip.accent { color: var(--ink); }
@@ -604,8 +625,22 @@ details[open] > summary .chevron { rotate: 180deg; }
 .view-pill .icon { width: 14px; height: 14px; }
 .view-pill:hover { background: #2c2c30; }
 .view-pill[aria-pressed=true] { background: #fff; color: #1d1d1f; }
-/* With the pills on screen, a stamp that only repeats the active view's name is left out. */
-.stage-bar:has(button:not(:disabled, [hidden], [data-view=original])) ~ .view-stamp.plain { display: none; }
+/* The floating layer over the car photo takes the material; content surfaces stay flat. The
+   regular variant keeps white 13px text above 4.5:1 over a bright studio floor. */
+.view-switch, .view-pill, .tile-angle {
+  background-color: #1d1d1fc7;
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+.view-switch, .view-pill { border: 1px solid #ffffff2e; }
+@media (prefers-reduced-transparency: reduce) {
+  .view-switch, .view-pill, .tile-angle { background-color: #1d1d1f; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .view-switch, .view-pill, .tile-angle { background-color: #121214; border-color: #ffffff8c; }
+}
+/* A stamp that only repeats the active view's name is left out. */
+.view-stamp.plain { display: none; }
 /* Without the pills, the stamp, the compare tags and the source panels go back to the top edge. */
 .stage-bar:not(:has(button:not(:disabled, [hidden], [data-view=original]))) ~ :is(.view-stamp, .compare .compare-tag) { top: 14px; }
 .stage-bar:not(:has(button:not(:disabled, [hidden], [data-view=original]))) ~ .source-views { top: 12px; }
@@ -617,6 +652,11 @@ details[open] > summary .chevron { rotate: 180deg; }
   isolation: isolate;
   background: var(--viewport);
 }
+/* An empty stage invites the next action instead of sitting blank. */
+.viewport-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center; color: var(--muted); }
+.viewport-empty[hidden] { display: none; }
+.viewport-empty p { margin: 0; max-width: 34ch; font-size: 13px; line-height: 1.4; }
+.viewport-empty strong { color: var(--ink); font-size: 15px; font-weight: 600; }
 /* The only shadow in the system: soft contact under the car, on the studio floor. */
 .viewport::before {
   content: "";
@@ -697,6 +737,22 @@ details[open] > summary .chevron { rotate: 180deg; }
 .float-button[aria-pressed=true] { border-color: var(--strong); background: var(--strong); color: var(--on-strong); }
 .float-button.square { width: 30px; padding: 0; justify-content: center; }
 .float-button .icon { width: 14px; height: 14px; }
+/* The stage tools sit over the photo too, so they take the same material as the view pills. */
+.viewport-tools .float-button {
+  background-color: #1d1d1fc7;
+  color: #fff;
+  border-color: #ffffff2e;
+  -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  backdrop-filter: blur(20px) saturate(1.35);
+}
+.viewport-tools .float-button:hover { background-color: #2c2c30d9; color: #fff; }
+.viewport-tools .float-button[aria-pressed=true] { background: var(--strong); color: var(--on-strong); border-color: transparent; }
+@media (prefers-reduced-transparency: reduce) {
+  .viewport-tools .float-button { background-color: #1d1d1f; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .viewport-tools .float-button { background-color: #121214; border-color: #ffffff8c; }
+}
 .viewport:fullscreen { background: #111; }
 /* Presenting hides the chrome, but keeps the one control that can leave it: the topbar button lives
    outside the fullscreen element, so Escape was the only way out. */

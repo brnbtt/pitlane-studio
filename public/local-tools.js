@@ -52,20 +52,22 @@ function ensureDevStyles() {
   style.textContent = `
     .dev-panel {
       display: flex; align-items: center; gap: .3rem; flex: none;
-      padding: .2rem .25rem .2rem .2rem;
+      height: 32px; padding: 0 4px;
       border: 1px solid var(--line); border-radius: 999px;
       background: var(--card);
       color: var(--ink); font-size: .8125rem; white-space: nowrap;
     }
-    /* A branded tag, not muted text: solid lime, dark ink, the studio's three-slash mark. */
+    /* A branded tag, not muted text: solid accent, dark ink, the studio's P mark. */
     .dev-chip {
-      display: inline-flex; align-items: center; gap: .3rem;
-      height: 24px; padding: 0 .55rem 0 .45rem; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: .35rem;
+      height: 24px; padding: 0 .5rem; border-radius: 999px;
       background: var(--accent); color: var(--on-accent);
       font-family: var(--display, inherit); font-size: .75rem; font-weight: 800; font-style: italic;
       letter-spacing: .04em; line-height: 1; text-transform: uppercase;
     }
     .dev-chip svg { width: 15px; height: 9px; fill: currentColor; }
+    /* The italic word sits a hair high in its line box; nudge only the word, never the mark. */
+    .dev-word { display: inline-block; transform: translateY(0.5px); }
     .dev-sep { width: 1px; height: 16px; margin: 0 .1rem; background: var(--line); }
     .dev-action {
       min-height: 28px; padding: .2rem .6rem; border: 0; border-radius: 999px;
@@ -73,16 +75,6 @@ function ensureDevStyles() {
     }
     .dev-action:hover { background: var(--surface); }
     .dev-action[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
-    /* The sample pill sits where the stage stamp used to be, and exists only on this page. */
-    .sample-pill {
-      position: absolute; top: 58px; left: 16px; z-index: 4;
-      padding: 4px 10px; border: 0; border-radius: var(--radius-small);
-      background: var(--tag); color: #fff; font: inherit; font-size: 13px; font-weight: 500;
-      cursor: pointer; pointer-events: auto;
-    }
-    .sample-pill:hover { background: var(--accent); }
-    .sample-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .sample-pill:disabled { cursor: progress; opacity: .7; }
     /* The top bar has no room left at this width: hide the pill (and its lab) instead of overflowing. */
     @media (max-width: 1280px) {
       .dev-panel, #model-lab { display: none !important; }
@@ -99,7 +91,7 @@ function addDevPanel() {
   panel.className = 'dev-panel';
   panel.setAttribute('aria-label', 'Local dev tools');
   panel.innerHTML = `
-    <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg>DEV</span>
+    <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg><span class="dev-word">DEV</span></span>
     <span class="dev-sep" aria-hidden="true"></span>
     <button type="button" class="dev-action" id="dev-last-build" title="Replace the current build with the newest one in the render history">Apply last build</button>
     <button type="button" class="dev-action" id="dev-models" aria-expanded="false" aria-controls="model-lab" hidden>Models</button>`;
@@ -505,60 +497,10 @@ function copyLog(event) {
   });
 }
 
-// ---- Sample car ------------------------------------------------------------------------
-// The sample is loaded only when asked for, through the normal photo input, so a render can run
-// without picking a file. Nothing appears on the stage before that.
-const SAMPLE_SRC = '/studio-coupe.webp';
-
-async function loadSamplePhoto() {
-  const input = byId('photo');
-  if (!input || input.disabled) throw new Error('The photo input is busy.');
-  const response = await fetch(SAMPLE_SRC, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const blob = await response.blob();
-  const name = SAMPLE_SRC.split('/').pop();
-  const transfer = new DataTransfer();
-  transfer.items.add(new File([blob], name, { type: blob.type || 'image/webp' }));
-  input.files = transfer.files;
-  input.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-// The pill in the stage corner, like the stamp it replaces: it stays there only while the stage is
-// empty, so the sample is never mistaken for the car being worked on.
-function addSamplePill() {
-  const viewport = byId('viewport');
-  if (!viewport || byId('sample-pill')) return;
-  const pill = document.createElement('button');
-  pill.type = 'button';
-  pill.id = 'sample-pill';
-  pill.className = 'sample-pill';
-  pill.textContent = 'Sample';
-  pill.title = 'Load the sample car as the photo';
-  viewport.append(pill);
-  const sync = () => { pill.hidden = viewport.classList.contains('has-photo'); };
-  new MutationObserver(sync).observe(viewport, { attributes: true, attributeFilter: ['class'] });
-  sync();
-  pill.addEventListener('click', async () => {
-    if (pill.disabled) return;
-    pill.disabled = true;
-    try {
-      await loadSamplePhoto();
-      pill.textContent = 'Loaded';
-    } catch (error) {
-      console.warn('Sample: could not load the sample photo', error);
-      pill.textContent = 'Failed';
-    } finally {
-      pill.disabled = false;
-      setTimeout(() => { pill.textContent = 'Sample'; }, 2000);
-    }
-  });
-}
-
 // ---- Buttons ----------------------------------------------------------------------------
 
 function addButtons() {
   addDevPanel();
-  addSamplePill();
   byId('build').addEventListener('engine-mode-change', () => void syncModelLab());
   void syncModelLab();
   const download = byId('download');

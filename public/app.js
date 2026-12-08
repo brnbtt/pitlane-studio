@@ -39,10 +39,6 @@ function release(url) {
   if (!used.includes(url)) URL.revokeObjectURL(url);
 }
 const viewButtons = document.querySelectorAll('[data-view]');
-const sampleVehicle = {
-  src: '/studio-coupe.webp',
-  alt: 'Factory-stock red Mazda RX-7 FD, shown from the front three-quarter angle'
-};
 let engine;
 let detectingVehicle = false;
 // A photo check asked for while the model was already reading runs once that read ends, so photos
@@ -943,7 +939,7 @@ const photoKey = (view) => `${[photo, ...references].map((file) => photoUrls.get
 const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey(view);
 const outdated = (view) => renderBuilds.has(view) && (renderBuilds.get(view) !== buildSignature() || otherPhotos(view));
 const renderLabel = (view, name) => (otherPhotos(view) ? `${name}, other photos` : outdated(view) ? `${name}, earlier build` : name);
-// Before any photo the sample image stays; afterwards the current view is redrawn with fresh labels.
+// The stage stays empty until a photo arrives; afterwards the current view is redrawn with fresh labels.
 const refreshView = () => { if (sourceUrl) showView(currentView); };
 
 function showView(view) {
@@ -956,12 +952,15 @@ function showView(view) {
   const result = resultUrls.get(target ?? view);
   const showingSources = view === 'sources' && Boolean(result);
   // Keep the exact sheet available to Compare and Copy log while displaying the original photos.
-  vehicle.src = result || sourceUrl;
-  vehicle.hidden = byId('fit').hidden = showingSources;
+  const media = result || sourceUrl;
+  if (media) vehicle.src = media;
+  else vehicle.removeAttribute('src');
+  vehicle.hidden = byId('fit').hidden = showingSources || !media;
+  byId('viewport-empty').hidden = Boolean(media) || showingSources;
   sourceViews.hidden = !showingSources;
   byId('before').hidden = !comparing;
   byId('compare').hidden = !comparing;
-  byId('view-stamp').hidden = comparing || showingSources;
+  byId('view-stamp').hidden = comparing || showingSources || !media;
   if (comparing) byId('before').src = renderSources.get(target) ?? sourceUrl;
   else byId('before').removeAttribute('src');
   // The left side is the photo for a preview and the composed source sheet for a final.
@@ -1043,7 +1042,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 }
 
 // The view pills already name the view on screen, so the stamp over the photo only shows when it says
-// more than that ("AI preview, earlier build", "Previous preview", "Sample concept").
+// more than that ("AI preview, earlier build", "Previous preview").
 const viewStamp = byId('view-stamp');
 const PLAIN_STAMPS = new Set(['Original', 'Source views', 'AI preview', 'Final']);
 const markPlainStamp = () => viewStamp.classList.toggle('plain', PLAIN_STAMPS.has(viewStamp.textContent.trim()));
@@ -1089,7 +1088,8 @@ function clearRenders(views = resultUrls.keys()) {
   if (sourceUrl) showView(viewExists(currentView) ? currentView : resultUrls.has('preview') ? 'preview' : 'original');
   else {
     currentView = 'original';
-    vehicle.hidden = byId('fit').hidden = byId('view-stamp').hidden = false;
+    vehicle.hidden = byId('fit').hidden = byId('view-stamp').hidden = true;
+    byId('view-stamp').textContent = '';
     sourceViews.hidden = true;
     byId('download').setAttribute('aria-disabled', 'true');
     byId('previous-preview').hidden = true;
@@ -1200,11 +1200,14 @@ function selectPhotos() {
   references = photos.filter((_, index) => index !== mainIndex);
   sourceUrl = photo ? photoUrls.get(photo) : undefined;
   byId('viewport').classList.toggle('has-photo', Boolean(photo));
+  byId('viewport-empty').hidden = Boolean(photo);
   if (!photo) {
-    vehicle.src = sampleVehicle.src;
-    // The stamp is the only visible sign that this is not the client's car; the alt says it too.
-    vehicle.alt = `${sampleVehicle.alt}. Sample concept, not the client's car`;
-    byId('view-stamp').textContent = 'Sample concept';
+    // The stage starts empty: a photo has to be loaded.
+    vehicle.removeAttribute('src');
+    vehicle.alt = '';
+    viewStamp.textContent = '';
+    viewStamp.hidden = true;
+    byId('fit').hidden = true;
   }
   const limit = MAX_CAR_PHOTOS;
   byId('photo-count').textContent = `${photos.length} / ${limit}`;
@@ -2343,16 +2346,115 @@ function trackRenderProgress(id, local) {
 }
 
 // The render check runs by itself after every render. The decision model compares the image with
-// the build; when it is sure about a defect, the studio renders once more with those corrections
-// and nothing else, so the result on screen is the checked one. One correction pass per render:
-// the corrected image is not checked again, which keeps a bad check from looping.
+// the build and the studio writes what it found in the rail. The correction is a choice, not an
+// automatic second render: it costs another image call, and a wrong check must not replace a good
+// render on its own. One correction per render; the corrected image is not checked again.
 let fixesFromCheck = [];
 let autoFixOnce = false;
-// The image the check runs on, set by the render that just finished; and the note the correction
-// leaves for the next render's status line.
+// The defects of the render on screen, waiting for the client's correction.
+let checkFixes = [];
+let checkOutput = 'preview';
+// The image the check runs on, set by the render that just finished.
 let checked = null;
-let checkNote = '';
-const FIX_NAMES = { plate: 'plate', wheels: 'wheel size', frame: 'framing', body: 'parts' };
+// What the check found, written for the client in the rail under the car details.
+const FAULT_SENTENCES = {
+  missing: 'is missing',
+  wrong_option: 'is the wrong option',
+  wrong_place: 'sits in the wrong place',
+  wrong_finish: 'has the wrong color or finish',
+  wrong_shape: 'has the wrong shape or size'
+};
+const BEYOND_SENTENCES = {
+  body: 'A body panel or the paint changed without the build asking.',
+  lamp: 'A lamp or light changed without the build asking.',
+  badge: 'A badge or lettering changed without the build asking.',
+  glass: 'The glass or windows changed without the build asking.',
+  trim: 'A trim piece or grille changed without the build asking.',
+  wheel: 'A wheel or tire changed without the build asking.',
+  plate: 'A plate or lettering appeared without the build asking.',
+  background: 'The studio floor or background changed.'
+};
+const CHECK_NOTES = {
+  parts: (build) => `The render does not match the build (${build}): a requested change is missing or a part looks different.`,
+  extra: () => 'A detail the build did not ask for changed: a body panel, lamp, badge, glass, trim or wheel.',
+  plate: () => platesSeen && platesSeen !== 'none'
+    ? 'A plate appears that is not the black PITLANE plate the build expects.'
+    : 'A plate or lettering appears where the photographs show none.',
+  frame: () => 'The car is smaller, farther away, moved or cropped differently than in the photo.'
+};
+function setInspection(mode, count = 0) {
+  const status = byId('check-status');
+  const dot = byId('inspection-dot');
+  if (!mode) {
+    status.hidden = true;
+    dot.hidden = true;
+    return;
+  }
+  const states = {
+    review: { text: `${count} to review`, cls: 'warn' },
+    clear: { text: 'Clear', cls: 'ok' },
+    corrected: { text: 'Corrected', cls: 'accent' },
+    failed: { text: 'Not corrected', cls: 'error' }
+  };
+  const state = states[mode];
+  status.textContent = state.text;
+  status.className = `check-status ${state.cls}`;
+  status.hidden = false;
+  dot.className = `inspection-dot ${mode}`;
+  dot.title = `Inspection: ${state.text}`;
+  dot.hidden = false;
+}
+function showCheck(issues, detail) {
+  const panel = byId('check-panel');
+  const list = byId('check-list');
+  const fix = byId('check-fix');
+  const ignore = byId('check-ignore');
+  const note = byId('check-note');
+  const items = [];
+  const described = new Set();
+  // The follow-up names the part and how it is wrong; the generic note only fills the gaps.
+  if (detail?.part?.label) {
+    described.add('parts');
+    items.push(`${detail.part.label} ${FAULT_SENTENCES[detail.part.fault] ?? 'does not match the build'}.`);
+  }
+  if (detail?.beyond && BEYOND_SENTENCES[detail.beyond]) {
+    described.add('extra');
+    described.add('plate');
+    items.push(BEYOND_SENTENCES[detail.beyond]);
+  }
+  const build = buildText();
+  for (const id of issues ?? []) {
+    if (described.has(id)) continue;
+    items.push((CHECK_NOTES[id] ?? ((name) => `The check found ${name}.`))(build));
+  }
+  list.replaceChildren(...items.map((text) => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    return item;
+  }));
+  const count = issues?.length ?? 0;
+  if (count) {
+    note.textContent = 'The render on screen has these points.';
+    fix.hidden = false;
+    ignore.hidden = false;
+    setInspection('review', count);
+  } else {
+    note.textContent = 'No issues found in this render.';
+    fix.hidden = true;
+    ignore.hidden = true;
+    setInspection('clear');
+  }
+  panel.hidden = false;
+}
+function resetCheck() {
+  byId('check-panel').hidden = true;
+  byId('check-list').replaceChildren();
+  byId('check-note').textContent = '';
+  byId('check-fix').hidden = true;
+  byId('check-ignore').hidden = true;
+  checkFixes = [];
+  setInspection(null);
+}
 // A short, plain description of the build: the relay caps this text at 160 characters.
 const buildText = () => {
   const changed = Object.entries(currentParts())
@@ -2364,31 +2466,52 @@ const buildText = () => {
     });
   return (changed.length ? changed.join(', ') : 'stock car, no parts changed').slice(0, 160);
 };
+// The changed categories alone, so the follow-up can name the part the build asked for.
+const buildParts = () => Object.entries(currentParts())
+  .filter(([, value]) => value !== 'original')
+  .map(([id]) => ({ label: categories.find((entry) => entry.id === id)?.label ?? id }));
 async function checkRender(blob, output) {
   if (!engine.recognition || autoFixOnce) return null;
   const request = new FormData();
   request.append('photo', new File([blob], 'render.png', { type: blob.type }));
   request.set('build', buildText());
+  request.set('build-parts', JSON.stringify(buildParts()));
+  // The plate rule comes from the photo check, not from a build option.
+  if (platesSeen) request.set('plates', platesSeen);
   try {
     const response = await fetch('/api/verify-render', { method: 'POST', body: request });
     const result = await response.json().catch(() => null);
     if (!response.ok || !result) return null;
-    if (!result.issues.length) return 'Check: nothing wrong found.';
-    const names = result.issues.map((id) => FIX_NAMES[id] ?? id).join(', ');
-    // Ask for the corrected image once, through the normal submit path; the note rides along to
-    // the next render's status line.
-    fixesFromCheck = result.issues;
-    autoFixOnce = true;
-    checkNote = `Check fixed ${names}.`;
-    byId('render-help').textContent = `Check found ${names}: rendering the corrected image…`;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    (output === 'sheet' ? byId('render-sheet') : renderButton).click();
+    if (!result.issues.length) {
+      checkFixes = [];
+      showCheck([]);
+      return null;
+    }
+    // Keep the defects on the panel and let the client decide whether to spend another image call.
+    checkFixes = result.issues;
+    checkOutput = output;
+    showCheck(result.issues, result.detail);
     return null;
   } catch {
     // A failed check is not a failed render: stay silent.
     return null;
   }
 }
+
+byId('check-fix').addEventListener('click', () => {
+  if (!checkFixes.length || rendering) return;
+  fixesFromCheck = [...checkFixes];
+  autoFixOnce = true;
+  byId('check-fix').hidden = true;
+  byId('check-ignore').hidden = true;
+  byId('check-note').textContent = 'Rendering the correction…';
+  (checkOutput === 'sheet' ? byId('render-sheet') : renderButton).click();
+});
+
+// Ignoring keeps the render as it is; the next render starts a new check.
+byId('check-ignore').addEventListener('click', () => {
+  resetCheck();
+});
 
 build.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -2429,8 +2552,11 @@ build.addEventListener('submit', async (event) => {
   const parts = currentParts();
   const madeFrom = { url: sourceUrl, key: photoKey(output) };
   rendering = output;
+  // A new render from the studio clears the last check; the automatic correction keeps it.
+  if (!applyingFixes) resetCheck();
   let message;
   let progress;
+  let corrected = false;
   try {
     // `crypto.randomUUID` only exists on a secure origin; over http://<lan-ip> the render would
     // otherwise fail before it starts.
@@ -2480,6 +2606,7 @@ build.addEventListener('submit', async (event) => {
     const blob = await response.blob();
     // A proxy error page arrives as a 200 with an HTML body: never show it as a render or store it.
     if (!blob.type.startsWith('image/') || !blob.size) throw new Error('The studio received something other than an image. Try again.');
+    corrected = applyingFixes;
     // The chosen parts travel with the render, so History can apply this exact build again. The
     // write is not awaited: the render is ready on screen, and a slow or full database must never
     // leave the studio stuck on "Saving render…".
@@ -2511,8 +2638,8 @@ build.addEventListener('submit', async (event) => {
     // Show what was just rendered; Compare stays one click away for a preview.
     showView(output);
     lab?.dispatchEvent(new CustomEvent('image-run', { detail: { output, headers: response.headers }, bubbles: true }));
-    // A preview speaks for itself on screen; a final is what goes to the client, so it keeps one check.
-    message = output === 'sheet' ? 'Final ready. Check lamps and badges against your photos before sharing.' : '';
+    // The image speaks for itself: no "final ready" line, and the check names nothing for the client.
+    message = '';
     // The check runs on the image just shown, so the studio never sits on an unchecked render.
     checked = { blob, output };
   } catch (error) {
@@ -2520,23 +2647,32 @@ build.addEventListener('submit', async (event) => {
   } finally {
     progress?.stop();
     rendering = null;
-    if (checkNote) message = `${checkNote} ${message}`.trim();
-    checkNote = '';
+    if (applyingFixes) {
+      if (corrected) {
+        byId('check-note').textContent = 'Correction rendered.';
+        setInspection('corrected');
+      } else {
+        byId('check-note').textContent = 'The correction could not be rendered.';
+        byId('check-fix').hidden = false;
+        byId('check-ignore').hidden = false;
+        setInspection('failed');
+      }
+    }
     updateControls(message);
     if (checked) {
       const { blob, output: view } = checked;
       checked = null;
-      void checkRender(blob, view).then((note) => { if (note) byId('render-help').textContent = note; });
+      void checkRender(blob, view);
     }
   }
 });
 
-// The theme toggle works right away, before the status request below resolves.
+// The theme toggle switches right away, before the status request below resolves.
 const themeToggle = byId('theme-toggle');
 function showTheme() {
   const dark = document.documentElement.dataset.theme === 'dark';
   themeToggle.setAttribute('aria-pressed', String(dark));
-  byId('theme-label').textContent = 'Dark mode';
+  byId('theme-label').textContent = dark ? 'Light mode' : 'Dark mode';
   themeToggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
 }
 themeToggle.addEventListener('click', () => {

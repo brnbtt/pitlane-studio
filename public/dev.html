@@ -11,5 +11,7 @@
       document.open();
       document.write(page);
       document.close();
+      // The written page carries the normal title; keep this tab marked as the dev build.
+      document.title = 'Pitlane Studio (dev)';
     });
 </script>

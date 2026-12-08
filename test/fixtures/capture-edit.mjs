@@ -25,13 +25,20 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     let answers;
     if (Object.keys(questions).every((key) => key.startsWith('angle_'))) {
       answers = {};
-    } else if (questions.plate && questions.wheels) {
+    } else if (questions.plate && questions.parts) {
       // The render check: only the plate defect is reported, so a fix can be asserted.
       answers = {
+        parts: { type: 'noul', noul: 0.1 },
+        extra: { type: 'noul', noul: 0.1 },
         plate: { type: 'noul', noul: 0.8 },
-        wheels: { type: 'noul', noul: 0.1 },
-        frame: { type: 'noul', noul: 0.1 },
-        body: { type: 'noul', noul: 0.1 }
+        frame: { type: 'noul', noul: 0.1 }
+      };
+    } else if (questions.changed || questions.fault || questions.beyond) {
+      // The follow-up that names the wrong part and what changed outside the build.
+      answers = {
+        ...(questions.changed ? { changed: { type: 'choice', choice: 'part-0', confidence: 0.9, probabilities: {} } } : {}),
+        ...(questions.fault ? { fault: { type: 'choice', choice: 'wrong_place', confidence: 0.9, probabilities: {} } } : {}),
+        ...(questions.beyond ? { beyond: { type: 'choice', choice: 'none', confidence: 0.9, probabilities: {} } } : {})
       };
     } else if (questions.part) {
       answers = { part: { type: 'choice', choice: 'spoiler', confidence: 0.91, probabilities: {} } };

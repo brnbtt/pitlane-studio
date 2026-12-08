@@ -258,7 +258,7 @@ This render corrects defects the studio found in the previous one. Every other r
 
 ### fix.plate
 
-Remove every plate, plate lettering and plate holder the build did not ask for. Where the build keeps the photographed plates, leave each bumper exactly as it looks in the photograph.
+Match the plate rule of the build exactly: where the build replaces the photographed plates, show only the black PITLANE plate on the same bumper; where the photographs show no plate, remove every plate, plate lettering and plate holder. Never leave a photographed plate unchanged, and never add a plate on an end where none is expected.
 
 ### fix.wheels
 
@@ -268,9 +268,13 @@ Restore the wheel and tire size the build asks for: the photographed rim diamete
 
 Keep the car at the size, position and crop it has in the first image, exactly as photographed: do not pull the camera back, shrink the car or recenter it to fill the frame.
 
-### fix.body
+### fix.parts
 
-Compare every requested change with the build again: only the listed parts may differ from the photograph, each one in its own place and with the requested option, and every photographed detail the build does not change stays as it is.
+Compare every requested change with the build again: apply each one exactly as written, in its own place and with the requested option, shape, color and finish. Nothing the build lists may be missing or look different from what it says.
+
+### fix.extra
+
+Restore every detail the build does not change: body panels, paint, lamps, badges, glass, trim, wheel and tire size, and the studio around the car. The only differences from the photographs are the numbered changes.
 
 ### plates.check.none
 
