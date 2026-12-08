@@ -111,12 +111,15 @@ async function multipartEdit(request) {
   photos.forEach((photo, i) => edit.append(field, photo, `photo-${i + 1}.${PHOTO_TYPES.get(photo.type)}`));
   if (service.family === 'gpt') {
     const quality = form.get('quality') ?? 'low';
-    if ((form.has('n') && form.get('n') !== '1') || (form.has('size') && form.get('size') !== 'auto')
+    // The model answers in 3:2, 2:3 or 1:1; a photo letterboxed into 16:9 would otherwise make it
+    // pull the camera back. "auto" stays the default for older studios.
+    const size = form.get('size') ?? 'auto';
+    if ((form.has('n') && form.get('n') !== '1') || !['auto', '1536x1024', '1024x1536', '1024x1024'].includes(size)
       || (form.has('output_format') && form.get('output_format') !== 'png') || !['low', 'medium', 'high'].includes(quality)) {
       throw new HttpError(400, 'Invalid GPT edit options.');
     }
     edit.set('n', '1');
-    edit.set('size', 'auto');
+    edit.set('size', size);
     edit.set('quality', quality);
     edit.set('output_format', 'png');
   }

@@ -681,7 +681,10 @@ async function renderCar(req, res, mode) {
   } else {
     const primaryName = multiView ? 'source-layout' : 'car';
     report({ message: 'Waiting for the image service…' });
-    const size = gptSingle || gptOriginal ? gptSizeFor(referenceSizes[mainIndex]) : undefined;
+    // The shared relay forwards only `size: auto` to the deployed GPT models and refuses anything
+    // else with "Invalid GPT edit options", so the aspect request goes to a direct endpoint only
+    // until the relay is redeployed with the wider allowlist below.
+    const size = (gptSingle || gptOriginal) && !service.relay ? gptSizeFor(referenceSizes[mainIndex]) : undefined;
     ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality, size }));
   }
   report({ message: 'Preparing the finished image…' });
