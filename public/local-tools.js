@@ -138,7 +138,7 @@ function showModelLab(lab) {
   const toggle = byId('dev-models');
   if (toggle) toggle.hidden = !allowed;
   if (!allowed) lab.hidden = true;
-  for (const id of ['lab-model-final', 'lab-model-preview', 'lab-quality-final', 'lab-quality-preview']) {
+  for (const id of ['lab-model-final', 'lab-model-preview', 'lab-quality-final']) {
     lab.querySelector(`#${id}`).disabled = !allowed;
   }
   lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
@@ -190,7 +190,6 @@ async function addModelLab() {
     <select id="lab-quality-final" aria-label="Final GPT quality" style="width:100%;min-width:0"></select>
     <label class="micro" for="lab-model-preview">Preview model</label>
     <select id="lab-model-preview" aria-label="Preview model" style="width:100%;min-width:0"></select>
-    <select id="lab-quality-preview" aria-label="Preview GPT quality" style="width:100%;min-width:0"></select>
     <label class="micro" for="lab-decision-model">Vehicle decision model</label>
     <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
     <p class="help" id="lab-summary" aria-live="polite" hidden
@@ -248,16 +247,14 @@ async function addModelLab() {
     }
   };
   const finalQuality = node('lab-quality-final');
-  const previewQuality = node('lab-quality-preview');
   fillQuality(finalQuality, 'Final');
-  fillQuality(previewQuality, 'Preview');
+  // The preview is a sketch and always renders at the lowest quality, so it has no picker.
   const syncQuality = () => {
-    const [finalFamily, previewFamily] = [finalModel, previewModel].map((select) => select.selectedOptions[0]?.dataset.family);
-    finalQuality.disabled = !labAllowed() || Boolean(finalFamily && finalFamily !== 'gpt');
-    previewQuality.disabled = !labAllowed() || Boolean(previewFamily && previewFamily !== 'gpt');
+    const family = finalModel.selectedOptions[0]?.dataset.family;
+    finalQuality.disabled = !labAllowed() || Boolean(family && family !== 'gpt');
   };
   for (const select of [finalModel, previewModel]) select.addEventListener('change', () => { syncQuality(); labChanged(); });
-  for (const select of [finalQuality, previewQuality]) select.addEventListener('change', labChanged);
+  finalQuality.addEventListener('change', labChanged);
   lab.addEventListener('lab-access-change', syncQuality);
   // The picks are remembered in this browser, so a dev changes a model once and keeps it without
   // editing .env for every session. Only /dev.html renders honour them.
@@ -273,7 +270,9 @@ async function addModelLab() {
       if (value && [...select.options].some((option) => option.value === value && !option.disabled)) select.value = value;
     } catch { /* private mode */ }
   };
-  const saved = [['model.final', finalModel], ['quality.final', finalQuality], ['model.preview', previewModel], ['quality.preview', previewQuality]];
+  // A quality saved for the preview by an older build is no longer used.
+  try { localStorage.removeItem('pitlane.lab.quality.preview'); } catch { /* private mode */ }
+  const saved = [['model.final', finalModel], ['quality.final', finalQuality], ['model.preview', previewModel]];
   for (const [key, select] of saved) {
     restore(key, select);
     select.addEventListener('change', () => save(key, select));

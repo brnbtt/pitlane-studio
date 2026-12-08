@@ -2370,9 +2370,13 @@ build.addEventListener('submit', async (event) => {
   const supportsWebp = model?.value ? model.dataset.family === 'gpt' : engine.acceptsWebp;
   const request = new FormData(build);
   if (model?.value) request.set('image-model', model.value);
-  // Each button has its own quality picker, next to its own model picker.
-  const quality = lab?.querySelector(output === 'sheet' ? '#lab-quality-final' : '#lab-quality-preview');
-  if (quality?.value && !quality.disabled) request.set('image-quality', quality.value);
+  // The final carries its own quality picker; the preview is a sketch and always asks for the
+  // lowest GPT quality, whatever the studio default is.
+  if (lab && output === 'preview') request.set('image-quality', 'low');
+  else {
+    const quality = lab?.querySelector('#lab-quality-final');
+    if (quality?.value && !quality.disabled) request.set('image-quality', quality.value);
+  }
   // A part locked by the client's product is disabled, and FormData skips disabled inputs: send
   // every category's checked value explicitly.
   for (const category of categories) request.set(category.id, build.elements[category.id].value);
