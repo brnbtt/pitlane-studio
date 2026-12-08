@@ -847,13 +847,10 @@ function updateControls(message) {
   sheetButton.disabled = renderButton.disabled || Boolean(plan?.error) || (!originalScene && !anglesKnown) || sheetHidden;
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
-  // The lab has one picker per button: a model set for the preview never changes the final.
-  const previewOverride = foundryLab()?.querySelector('#lab-model-preview').value;
-  const finalOverride = foundryLab()?.querySelector('#lab-model-final').value;
-  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device'
-    : previewOverride ? `Lab · ${previewOverride}` : 'Fast model';
-  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device'
-    : finalOverride ? `Lab · ${finalOverride}` : 'High quality';
+  // The subtitles stay generic: the chosen lab model is a lab detail, not something the client
+  // button should advertise.
+  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : 'Fast model';
+  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : 'High quality';
   // The state line above the buttons already says "load a photo" or "pick a part", and the final's
   // layout is described under Final layout, so this line only speaks when something needs action:
   // renders off, a mixed photo set, photo angles that hold the final back, or a render's outcome.

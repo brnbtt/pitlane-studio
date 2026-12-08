@@ -1007,7 +1007,7 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
 .part-icon img.car-art { border-radius: 0; object-fit: contain; }
 /* The rail silhouette is baked at full strength; the cards are faded, so the same opacity keeps
    the little car as light as the drawings above it. */
-.vehicle-art img.car-art { width: 64px; height: 34px; opacity: .5; }
+.vehicle-art img.car-art { width: 48px; height: 28px; opacity: .5; }
 /* The drawings are dark gray: on the dark theme #car-lift (index.html) brightens the car, not the
    part. It goes on the raster only: filtering the whole diagram would also lift the blue clearance
    marks of the ride-height drawing into cyan. */
