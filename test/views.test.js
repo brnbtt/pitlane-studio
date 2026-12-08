@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FINAL_FRAME } from '../public/catalog.js';
-import { assignDefaultAngles, buildViewPlan, finalModes, guessAngle, layoutCells, studioViewPlan } from '../public/views.js';
+import { assignDefaultAngles, buildViewPlan, finalModes, guessAngle, layoutCells, staleRecords, studioViewPlan } from '../public/views.js';
 
 const photo = (name) => ({ name });
 
@@ -95,4 +95,14 @@ test('sheet tiles are 16:9, inside the frame and never overlapping', () => {
       }
     }
   }
+});
+
+test('history pruning keeps the newest records and drops the rest', () => {
+  const keys = Array.from({ length: 45 }, (_, index) => index + 1);
+  // The argument is how many to KEEP: passing the cap itself must prune nothing, which is the bug
+  // that emptied the whole log on every save.
+  assert.deepEqual(staleRecords(keys, 40), [1, 2, 3, 4, 5]);
+  assert.deepEqual(staleRecords(keys.slice(0, 40), 40), []);
+  assert.deepEqual(staleRecords(keys.slice(0, 12), 30), []);
+  assert.deepEqual(staleRecords([], 40), []);
 });

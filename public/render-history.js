@@ -1,4 +1,5 @@
 import { categories } from './catalog.js';
+import { staleRecords } from './views.js';
 
 const byId = (id) => document.getElementById(id);
 const dialog = byId('render-history');
@@ -92,13 +93,17 @@ export async function saveRender(blob, headers, { output, vehicle, parts }) {
   if (dialog.open) void refreshHistory();
 }
 
-// Delete the oldest records beyond the newest `keep` (0 keeps MAX_RECORDS).
-async function pruneOldest(extra) {
-  const budget = extra ? MAX_RECORDS - extra : MAX_RECORDS;
+// Delete the oldest records beyond the newest `keep`. The caller says how many to KEEP: passing
+// the cap itself prunes nothing, and 30 keeps the newest thirty. (This used to read the argument
+// as "how many to drop", which deleted the whole log on every save.)
+async function pruneOldest(keep = MAX_RECORDS) {
   const keys = await historyRequest('readonly', (store) => store.getAllKeys());
-  const stale = keys.slice(0, Math.max(0, keys.length - budget));
+  const stale = staleRecords(keys, keep);
   if (!stale.length) return;
-  await historyRequest('readwrite', (store) => { for (const key of stale) store.delete(key); });
+  await historyRequest('readwrite', (store) => {
+    for (const key of stale) store.delete(key);
+    return undefined;
+  });
 }
 
 function clearImage() {

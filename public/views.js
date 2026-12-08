@@ -77,6 +77,10 @@ export function buildViewPlan(files, choices, guess = true) {
   return { panels };
 }
 
+// History pruning: the keys to delete so only the newest `keep` survive. Pure, so the arithmetic
+// is testable without a browser; its argument is how many records to KEEP.
+export const staleRecords = (keys, keep) => keys.slice(0, Math.max(0, keys.length - keep));
+
 // Studio views: the four studio angles, all drawn, with the photos only as references.
 export const STUDIO_ANGLES = ['front34', 'side', 'rear34', 'front'];
 export function studioViewPlan() {
