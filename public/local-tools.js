@@ -228,18 +228,19 @@ async function addModelLab() {
   // Short labels: the picker's own label already says whether it is the final or the preview, so
   // the option carries only the model and its price, and the full cost note moves to the tooltip.
   // A long option would otherwise wrap inside the control.
+  // One entry per model, with the studio's own already selected: a "Default" row repeating the
+  // model name only added a second, identical line to the open list.
   const fillModels = (select, fallback, which) => {
-    const option = new Option(`Default · ${fallback}`, '');
-    option.title = `Studio default for the ${which.toLowerCase()}: ${fallback}`;
-    select.add(option);
     for (const model of config.models) {
       const note = imagePrice(model);
       const choice = new Option(`${model.id} · ${note.split(' · ')[0]}${model.available ? '' : ' · unavailable'}`, model.id);
-      choice.title = `${model.id} · ${note}`;
+      choice.title = `${model.id} · ${note}${model.id === fallback ? ` · studio default for the ${which.toLowerCase()}` : ''}`;
       choice.disabled = !model.available;
       choice.dataset.family = model.family;
       select.add(choice);
     }
+    if ([...select.options].some((option) => option.value === fallback && !option.disabled)) select.value = fallback;
+    else select.selectedIndex = [...select.options].findIndex((option) => !option.disabled);
   };
   const finalModel = node('lab-model-final');
   const previewModel = node('lab-model-preview');
@@ -249,14 +250,12 @@ async function addModelLab() {
   // FLUX have no such setting. Each button has its own, so the final's effort sits under the final
   // model instead of under the preview.
   const fillQuality = (select, which) => {
-    const fallback = new Option(`Default · ${config.imageQuality}`, '');
-    fallback.title = `Studio default (${config.imageQuality})`;
-    select.add(fallback);
     for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
       const option = new Option(value, value);
       option.title = `${which} quality · ${value} · ${note}`;
       select.add(option);
     }
+    select.value = ['low', 'medium', 'high'].includes(config.imageQuality) ? config.imageQuality : 'low';
   };
   const finalQuality = node('lab-quality-final');
   fillQuality(finalQuality, 'Final');
