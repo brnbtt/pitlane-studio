@@ -556,19 +556,19 @@ test('the body style and make anchor the car in every prompt, and the free-text 
   assert.ok(detected.includes('no ceiling, no lamps, light fixtures, light strips, softboxes'));
   assert.ok(detected.includes('never the original surroundings, even partly'), 'the preview wording repeats the studio rule');
   assert.ok(!/overhead strip softbox/.test(detected), 'nothing asks for visible overhead lights');
-  // Every render swaps the plates for the Pitlane plate, and adds none where the photo has none.
-  assert.ok(detected.includes('Replace every license plate or dealer plate that the photographs show on the car, front and rear, with a Pitlane studio plate'));
+  // A car with a plate gets the Pitlane plate; a car with none gets the no-plate wording and never
+  // the description, which is what used to make the model paint one.
+  assert.ok(detected.includes('Replace every license plate or dealer plate that the photographs show'), 'a plated car keeps its plate replaced');
   assert.ok(detected.includes('only the word PITLANE in clean white capital letters'));
   assert.ok(detected.includes('with no logo, symbol or icon beside it'), 'the plate carries the name only');
-  assert.ok(detected.includes('one single line of text, the word PITLANE, with no second line, tagline, small print'));
-  assert.ok(detected.includes('Where the car has no plate in the photograph, add none.'));
-  // Only an existing plate is replaced: an empty bumper or mount, or a drawn end, gets none.
+  assert.ok(detected.includes('One single line of text, the word PITLANE, no second line'));
+  assert.ok(detected.includes('A bumper with no plate, or with only an empty mount, bracket or recess, keeps no plate'));
   assert.ok(!detected.includes('or plate holder'), 'an empty plate holder is not a plate to replace');
-  assert.ok(detected.includes('or with only an empty mount, bracket or recess, gets no plate'));
-  assert.ok(detected.includes('only if a photograph shows a plate on that same end'));
-  assert.ok(detected.includes('and that no plate was added where the photographs show none'), 'the checklist checks for added plates');
-  // The no-plate rule comes before the plate is described, so the description does not invite one.
-  assert.ok(detected.indexOf('a bumper that shows no plate keeps no plate') < detected.indexOf('Replace every license plate'));
+  const noPlate = await prompt({ plates: 'none' });
+  assert.ok(noPlate.includes('The photographs show no license plate on this car'));
+  assert.ok(noPlate.includes('Do not add one, and do not paint any plate'));
+  assert.ok(!noPlate.includes('Replace every license plate'), 'the plate description is never sent to a car without one');
+  assert.ok(noPlate.includes('and that no plate was added where the photographs show none'), 'the checklist checks for added plates');
   assert.ok(detected.includes('keeps the car at the size and position it has in that photograph'), 'the checklist checks the framing');
   // Fitment moves the wheels sideways only, never larger.
   const flush = await prompt({ fitment: 'flush' });
@@ -898,14 +898,28 @@ test('vehicle recognition needs a car photo and stays inside the studio', async 
   assert.equal(status.vehicleModel, 'jev-1.14');
 });
 
-test('the photo check flags a set with different cars', async () => {
+test('the photo check flags a set with different cars and reports the plates', async () => {
   const form = new FormData();
   form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'front.png');
   form.append('photo', new Blob([await png('blue')], { type: 'image/png' }), 'side.png');
   form.set('check', 'photos');
   const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).sameModel, 0.2);
+  const result = await response.json();
+  assert.equal(result.sameModel, 0.2);
+  // The same call decides the plate paragraph the render will use.
+  assert.equal(result.plates, 'none');
+});
+
+test('a single photo is one car and still answers the plate question', async () => {
+  const form = new FormData();
+  form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'front.png');
+  form.set('check', 'photos');
+  const response = await fetch(new URL('/api/identify-vehicle', url), { method: 'POST', body: form });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.sameModel, 1);
+  assert.equal(result.plates, 'none');
 });
 
 test('a multi-photo identify reports whether the photos show the same car', async () => {

@@ -435,7 +435,7 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     // Angles, the same-car question, the body style and the family are optional: each has a
     // designed "unknown" answer downstream (null body, null family, null sameModel), so a silent
     // model must not throw away a recognition the studio already paid for.
-    if (name.startsWith('angle_') || name === 'same_model' || name === 'body' || name === 'model') return false;
+    if (name.startsWith('angle_') || name === 'same_model' || name === 'body' || name === 'model' || name === 'plates') return false;
     const answer = answers[name];
     return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
   });
@@ -503,6 +503,22 @@ function readAngles(answers, angles, count) {
 // the model, never the physical car, or a legitimate front and rear of one up! reads as a mismatch.
 const SAME_MODEL_QUESTION = 'Do all the photos in `photos` show the same car model (same make, model and generation), even if they are different units or photographed from different angles? Ignore color, trim and condition.';
 
+// Whether the car carries a plate decides the whole plate paragraph in the prompt: describing a
+// PITLANE plate is what makes a model paint one on a car that has none.
+const PLATE_QUESTION = 'Which license plates are visible on the car in the photos? Look at the front bumper and the rear bumper.';
+const PLATE_CRITERIA = {
+  none: 'No plate is visible on either bumper, or there is only an empty mount, bracket or recess.',
+  front: 'A plate is visible on the front bumper only.',
+  rear: 'A plate is visible on the rear bumper only.',
+  both: 'A plate is visible on both bumpers.'
+};
+const MIN_PLATE = 0.5;
+function readPlates(answers) {
+  const answer = answers?.plates;
+  return Object.hasOwn(PLATE_CRITERIA, answer?.choice) && Number(answer?.confidence) >= MIN_PLATE
+    ? answer.choice : null;
+}
+
 // One photo is the same car as itself; with several, an answer the model did not give is null.
 function sameModelOf(answers) {
   const score = answers?.same_model?.noul;
@@ -567,21 +583,28 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
   service = decisionService(model), offlineCatalog }) {
   if (!service) throw new VehicleError(503, 'Configure a vehicle decision model in .env and restart to recognize the car from a photo.');
   const jpegs = await Promise.all(files.map((file) => decisionJpeg(file)));
-  if (checkPhotos && jpegs.length < 2) return { sameModel: 1 };
   const headers = await decisionHeaders(service);
   const request = { service, headers, onDecision };
 
-  // The photo check only answers whether the set is one car; the studio runs it when photos are
-  // added, so loading another car's picture cannot silently share the first car's identity.
+  // The photo check answers whether the set is one car, and whether the car carries plates: the
+  // studio runs it when photos are added. A single photo is trivially one car, but it still decides
+  // the plate rule, which otherwise has to describe a plate the car may not have.
   if (checkPhotos) {
     const answer = await decide(request,
       (references) => ({ market: 'Brazil', photos: references }),
-      { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } },
+      {
+        ...(jpegs.length > 1 ? { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } } : {}),
+        plates: { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA }
+      },
       jpegs
     );
     // A missing answer is "unknown", never "different cars": the studio blocks the render on a low
     // score, and a model that skipped the question must not look like a mismatch.
-    return { sameModel: sameModelOf(answer), angles: await readPhotoAngles(request, viewAngles, jpegs) };
+    return {
+      sameModel: jpegs.length > 1 ? sameModelOf(answer) : 1,
+      plates: readPlates(answer),
+      angles: await readPhotoAngles(request, viewAngles, jpegs)
+    };
   }
 
   const makes = offlineCatalog ? [...offlineCatalog.values()] : await catalogMakes();

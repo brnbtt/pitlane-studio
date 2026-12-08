@@ -30,7 +30,7 @@ Render small details with photographic sharpness. Wheels: perfectly round rims t
 
 ## Studio
 
-Plates come first: look at the front bumper and the rear bumper in the photographs before anything else. Many cars are photographed with no plate at all, and a bumper that shows no plate keeps no plate: never add one, not even the Pitlane plate. Replace every license plate or dealer plate that the photographs show on the car, front and rear, with a Pitlane studio plate: a matte black plate of exactly the same size, shape, position and angle as the photographed plate, mounted the same way. On it, centered: only the word PITLANE in clean white capital letters, crisp and correctly spelled, with no logo, symbol or icon beside it. Nothing else is written on it: one single line of text, the word PITLANE, with no second line, tagline, small print, registration number, country band, dealer name or frame text. The plate reads exactly the same in every view. Where the car has no plate in the photograph, add none. Only a plate that is already there is replaced: a bumper with no plate, or with only an empty mount, bracket or recess, gets no plate and stays exactly as photographed. In a panel you are asked to draw, put a plate on that end of the car only if a photograph shows a plate on that same end; when none does, that end has no plate.
+{{plate_rule}}
 
 Always place the car in the Pitlane photo studio, whatever the photograph shows around it. Remove every part of the original surroundings: walls, signs and logos on walls, doors, windows, shelves, furniture, plants, people, other vehicles and objects, and the original floor; only the car itself remains, with its plates replaced as described below. The studio is a seamless light-gray cyclorama wall that curves smoothly into a matte light-gray floor, with no visible corner or horizon line. Nothing hangs above the car: no ceiling, no lamps, light fixtures, light strips, softboxes, rigging or equipment anywhere in the frame. Improve lighting without moving the camera, rotating the car, or reconstructing anything outside the photographed frame.
 
@@ -247,6 +247,14 @@ The last image is a flat drawing of this exact wheel design. Copy its spoke coun
 ### product.exhaust
 
 {{product_image}} is a product photo of the exact exhaust tips the client chose. Fit them in place of the photographed exhaust outlets, at the same positions under the rear bumper, copying their shape, size, count per outlet and finish. Copy only the part, never the product photo's background, lighting, camera angle, text or packaging; the product photo itself never appears in the result.
+
+### plates.present
+
+Replace every license plate or dealer plate that the photographs show on the car, front and rear, with a Pitlane studio plate: a matte black plate of exactly the same size, shape, position and angle as the photographed plate, mounted the same way. On it, centered: only the word PITLANE in clean white capital letters, crisp and correctly spelled, with no logo, symbol or icon beside it. One single line of text, the word PITLANE, no second line, tagline, small print, registration number, country band or dealer name. Each plate reads the same in every view that shows it. A bumper with no plate, or with only an empty mount, bracket or recess, keeps no plate and stays exactly as photographed; in a panel you are asked to draw, that end gets a plate only when a photograph shows one on the same end.
+
+### plates.none
+
+The photographs show no license plate on this car. Do not add one, and do not paint any plate, plate holder, bracket or lettering on either bumper: both bumpers stay exactly as photographed, and an empty mount or recess stays empty. If a view asks you to draw an end of the car, that end has no plate either.
 
 ### size.original
 

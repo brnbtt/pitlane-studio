@@ -53,6 +53,9 @@ let vehicleDetected = false;
 let vehicleExpanded = true;
 let bodyTouched = false;
 let photosMismatch = false;
+// What the photo check saw on the bumpers: none | front | rear | both, or null until it answers.
+// It decides which plate paragraph the model receives.
+let platesSeen = null;
 let photosOverride = false;
 // A conservative gate: a false block is worse than a missed warning, so only a strong answer flips it.
 const SAME_MODEL_MIN = 0.35;
@@ -1550,6 +1553,9 @@ async function createSourceLayout(panels) {
 // A new main photo shows that photo (Original): a render on screen would belong to the previous one,
 // and stays one click away in its tab.
 function photosChanged({ reset = false, showSheet = false, mainChanged = false } = {}) {
+  // The bumpers belong to the photo set: a plate answer from the previous set must not describe
+  // this one. The check runs again as part of the add/remove flow and fills it back in.
+  platesSeen = null;
   selectPhotos();
   updateReferenceList();
   if (reset) clearRenders();
@@ -1781,6 +1787,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     if (checkPhotos) {
       if (setBefore !== photoKey('preview')) return;
       photosMismatch = sameModelVerdict(result?.sameModel);
+      platesSeen = typeof result?.plates === 'string' ? result.plates : null;
       if (photosMismatch) {
         suggestions.hidden = true;
         help.classList.add('error');
@@ -2306,6 +2313,7 @@ build.addEventListener('submit', async (event) => {
   for (const category of categories) request.set(category.id, build.elements[category.id].value);
   request.set('output', output);
   request.set('body', bodyStyle.value);
+  if (platesSeen) request.set('plates', platesSeen);
   request.set('vehicle', vehicleName.value);
   const signature = buildSignature();
   const parts = currentParts();

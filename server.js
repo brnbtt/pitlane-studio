@@ -364,6 +364,11 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   const layout = original ? 'Original photo' : plan?.studio ? 'Final studio views' : plan ? 'Final four views' : output === 'sheet' ? 'Final' : 'Preview';
   const sceneCheck = sections.get(original ? 'Original check' : 'Studio check');
   if (!sceneCheck) throw new RequestError(500, 'Missing or empty scene check section in IMAGE_PROMPT.md.');
+  // A car with no plate gets no plate paragraph at all: describing the PITLANE plate is what makes
+  // a model paint one. The studio's photo check answers `plates`; without an answer, the plate
+  // replacement is described, as before.
+  const plateRule = sections.get(form.get('plates') === 'none' ? 'plates.none' : 'plates.present');
+  if (!plateRule) throw new RequestError(500, 'Missing or empty plate section in IMAGE_PROMPT.md.');
   let changeCount = 0;
   const productImages = new Map(products.map(({ part, fromEnd }) => [`product.${part.id}`, FROM_END[fromEnd]]));
   const text = (heading) => {
@@ -371,7 +376,7 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     if (!body) throw new RequestError(500, `Missing or empty section in IMAGE_PROMPT.md: ${heading}`);
     return body.replaceAll('{{view_count}}', String(viewCount)).replaceAll('{{change_count}}', String(changeCount))
       .replaceAll('{{panel_list}}', plan ? describePanels(plan) : '').replaceAll('{{vehicle}}', vehicle)
-      .replaceAll('{{scene_check}}', sceneCheck)
+      .replaceAll('{{scene_check}}', sceneCheck).replaceAll('{{plate_rule}}', plateRule)
       .replaceAll('{{reference_sheet_index}}', String(referenceSheetIndex))
       .replaceAll('{{build_summary}}', summary.join('\n'))
       .replaceAll('{{build_unchanged}}', unchanged.length

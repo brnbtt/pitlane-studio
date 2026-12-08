@@ -27,8 +27,12 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       answers = {};
     } else if (questions.part) {
       answers = { part: { type: 'choice', choice: 'spoiler', confidence: 0.91, probabilities: {} } };
-    } else if (questions.same_model && !questions.make) {
-      answers = { same_model: { type: 'noul', noul: 0.2 } };
+    } else if (!questions.make && (questions.same_model || questions.plates)) {
+      // The photo check: the set is one car, and this car carries no plates.
+      answers = {
+        ...(questions.same_model ? { same_model: { type: 'noul', noul: 0.2 } } : {}),
+        ...(questions.plates ? { plates: { type: 'choice', choice: 'none', confidence: 0.9, probabilities: {} } } : {})
+      };
     } else if (questions.model) {
       const chosen = optionKey(questions.model.criteria, 'RX-7');
       const runnerUp = optionKey(questions.model.criteria, 'MX-5');
