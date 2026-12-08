@@ -73,11 +73,16 @@ function ensureDevStyles() {
     }
     .dev-action:hover { background: var(--surface); }
     .dev-action[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
-    /* The Sample concept stamp doubles as a button on this page (addSampleStamp). */
-    .view-stamp.dev-sample { pointer-events: auto; cursor: pointer; transition: background .15s ease; }
-    .view-stamp.dev-sample:hover { background: var(--accent); }
-    .view-stamp.dev-sample:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .view-stamp.dev-sample[data-loading] { cursor: progress; opacity: .7; }
+    /* The sample pill sits where the stage stamp used to be, and exists only on this page. */
+    .sample-pill {
+      position: absolute; top: 58px; left: 16px; z-index: 4;
+      padding: 4px 10px; border: 0; border-radius: var(--radius-small);
+      background: var(--tag); color: #fff; font: inherit; font-size: 13px; font-weight: 500;
+      cursor: pointer; pointer-events: auto;
+    }
+    .sample-pill:hover { background: var(--accent); }
+    .sample-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .sample-pill:disabled { cursor: progress; opacity: .7; }
     /* The top bar has no room left at this width: hide the pill (and its lab) instead of overflowing. */
     @media (max-width: 1280px) {
       .dev-panel, #model-lab { display: none !important; }
@@ -500,84 +505,60 @@ function copyLog(event) {
   });
 }
 
-// ---- Sample concept --------------------------------------------------------------------
-// While no photo is loaded the stage shows the sample car with a "Sample concept" stamp. Here the
-// stamp is a button: it loads that same image as the car photo, so a render can run without
-// picking a file. It goes through the normal photo input, like an upload.
-const SAMPLE_STAMP = 'Sample concept';
+// ---- Sample car ------------------------------------------------------------------------
+// The sample is loaded only when asked for, through the normal photo input, so a render can run
+// without picking a file. Nothing appears on the stage before that.
+const SAMPLE_SRC = '/studio-coupe.webp';
 
-async function useSamplePhoto() {
-  const stamp = byId('view-stamp');
+async function loadSamplePhoto() {
   const input = byId('photo');
-  if (!stamp || !input || input.disabled) return;
-  if (stamp.textContent.trim() !== SAMPLE_STAMP || stamp.dataset.loading) return;
-  stamp.dataset.loading = 'true';
-  stamp.setAttribute('aria-busy', 'true');
-  try {
-    const source = byId('vehicle')?.getAttribute('src') || '/studio-coupe.webp';
-    const response = await fetch(source, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
-    const name = source.split('/').pop().split('?')[0] || 'sample.webp';
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([blob], name, { type: blob.type || 'image/webp' }));
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    // Hold the lock until the studio has taken the photo: loading, decoding and the detection it
-    // starts all run after the dispatch, and a second click in that window would send a second
-    // paid recognition call for the same image.
-    await new Promise((resolve) => {
-      const started = Date.now();
-      const settle = () => {
-        const taken = stamp.textContent.trim() !== SAMPLE_STAMP || byId('photo-count')?.textContent.trim() !== '0 / 4';
-        if (taken || Date.now() - started > 8000) resolve();
-        else setTimeout(settle, 120);
-      };
-      settle();
-    });
-  } catch (error) {
-    console.warn('Sample concept: could not load the sample photo', error);
-  } finally {
-    delete stamp.dataset.loading;
-    stamp.removeAttribute('aria-busy');
-  }
+  if (!input || input.disabled) throw new Error('The photo input is busy.');
+  const response = await fetch(SAMPLE_SRC, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const blob = await response.blob();
+  const name = SAMPLE_SRC.split('/').pop();
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([blob], name, { type: blob.type || 'image/webp' }));
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-function addSampleStamp() {
-  const stamp = byId('view-stamp');
-  if (!stamp || stamp.dataset.devSample) return;
-  stamp.dataset.devSample = 'true';
-  const sync = () => {
-    const sample = stamp.textContent.trim() === SAMPLE_STAMP;
-    stamp.classList.toggle('dev-sample', sample);
-    if (sample) {
-      stamp.setAttribute('role', 'button');
-      stamp.setAttribute('aria-label', 'Use the sample car as the photo');
-      stamp.tabIndex = 0;
-      stamp.title = 'Dev: use this sample car as the photo';
-    } else {
-      stamp.removeAttribute('role');
-      stamp.removeAttribute('aria-label');
-      stamp.removeAttribute('tabindex');
-      stamp.removeAttribute('title');
-    }
-  };
-  stamp.addEventListener('click', () => void useSamplePhoto());
-  stamp.addEventListener('keydown', (event) => {
-    if (event.repeat) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    void useSamplePhoto();
-  });
-  new MutationObserver(sync).observe(stamp, { childList: true, characterData: true, subtree: true });
+// The pill in the stage corner, like the stamp it replaces: it stays there only while the stage is
+// empty, so the sample is never mistaken for the car being worked on.
+function addSamplePill() {
+  const viewport = byId('viewport');
+  if (!viewport || byId('sample-pill')) return;
+  const pill = document.createElement('button');
+  pill.type = 'button';
+  pill.id = 'sample-pill';
+  pill.className = 'sample-pill';
+  pill.textContent = 'Sample';
+  pill.title = 'Load the sample car as the photo';
+  viewport.append(pill);
+  const sync = () => { pill.hidden = viewport.classList.contains('has-photo'); };
+  new MutationObserver(sync).observe(viewport, { attributes: true, attributeFilter: ['class'] });
   sync();
+  pill.addEventListener('click', async () => {
+    if (pill.disabled) return;
+    pill.disabled = true;
+    try {
+      await loadSamplePhoto();
+      pill.textContent = 'Loaded';
+    } catch (error) {
+      console.warn('Sample: could not load the sample photo', error);
+      pill.textContent = 'Failed';
+    } finally {
+      pill.disabled = false;
+      setTimeout(() => { pill.textContent = 'Sample'; }, 2000);
+    }
+  });
 }
 
 // ---- Buttons ----------------------------------------------------------------------------
 
 function addButtons() {
   addDevPanel();
-  addSampleStamp();
+  addSamplePill();
   byId('build').addEventListener('engine-mode-change', () => void syncModelLab());
   void syncModelLab();
   const download = byId('download');
