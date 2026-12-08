@@ -1133,7 +1133,8 @@ function selectPhotos() {
   byId('viewport').classList.toggle('has-photo', Boolean(photo));
   if (!photo) {
     vehicle.src = sampleVehicle.src;
-    vehicle.alt = sampleVehicle.alt;
+    // The stamp is the only visible sign that this is not the client's car; the alt says it too.
+    vehicle.alt = `${sampleVehicle.alt}. Sample concept, not the client's car`;
     byId('view-stamp').textContent = 'Sample concept';
   }
   const limit = MAX_CAR_PHOTOS;
