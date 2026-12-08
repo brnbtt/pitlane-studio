@@ -842,9 +842,13 @@ function updateControls(message) {
   sheetButton.disabled = renderButton.disabled || Boolean(plan?.error) || (!originalScene && !anglesKnown) || sheetHidden;
   byId('render-label').textContent = rendering === 'preview' ? 'Rendering…' : 'Quick preview';
   byId('sheet-label').textContent = rendering === 'sheet' ? 'Generating…' : 'Generate final';
-  const imageOverride = foundryLab()?.querySelector('#lab-image-model').value;
-  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : imageOverride ? 'Same photo angle' : 'Fast model';
-  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device' : imageOverride ? '1920 × 1080 PNG' : 'High quality';
+  // The lab has one picker per button: a model set for the preview never changes the final.
+  const previewOverride = foundryLab()?.querySelector('#lab-model-preview').value;
+  const finalOverride = foundryLab()?.querySelector('#lab-model-final').value;
+  renderButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device'
+    : previewOverride ? `Lab · ${previewOverride}` : 'Fast model';
+  sheetButton.querySelector('small').textContent = engine.mode === 'local' ? 'On-device'
+    : finalOverride ? `Lab · ${finalOverride}` : 'High quality';
   // The state line above the buttons already says "load a photo" or "pick a part", and the final's
   // layout is described under Final layout, so this line only speaks when something needs action:
   // renders off, a mixed photo set, photo angles that hold the final back, or a render's outcome.
@@ -2361,7 +2365,8 @@ build.addEventListener('submit', async (event) => {
   const local = engine.mode === 'local';
   const lab = foundryLab();
   const endpoint = local ? '/api/local/render' : lab ? '/api/dev/render' : '/api/render';
-  const model = lab?.querySelector('#lab-image-model').selectedOptions[0];
+  // Each button reads its own picker, so the preview and the final can use different models.
+  const model = lab?.querySelector(output === 'sheet' ? '#lab-model-final' : '#lab-model-preview').selectedOptions[0];
   const supportsWebp = model?.value ? model.dataset.family === 'gpt' : engine.acceptsWebp;
   const request = new FormData(build);
   if (model?.value) request.set('image-model', model.value);

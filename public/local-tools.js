@@ -138,7 +138,7 @@ function showModelLab(lab) {
   const toggle = byId('dev-models');
   if (toggle) toggle.hidden = !allowed;
   if (!allowed) lab.hidden = true;
-  lab.querySelector('#lab-image-model').disabled = !allowed;
+  for (const id of ['lab-model-final', 'lab-model-preview']) lab.querySelector(`#${id}`).disabled = !allowed;
   lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
   lab.dispatchEvent(new Event('lab-access-change'));
   lab.dispatchEvent(new Event('recognition-state-change'));
@@ -183,7 +183,10 @@ async function addModelLab() {
   ].join(';');
   lab.innerHTML = `
     <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
-    <select id="lab-image-model" aria-label="Image model" style="width:100%;min-width:0"></select>
+    <label class="micro" for="lab-model-final">Final render model</label>
+    <select id="lab-model-final" aria-label="Final render model" style="width:100%;min-width:0"></select>
+    <label class="micro" for="lab-model-preview">Preview model</label>
+    <select id="lab-model-preview" aria-label="Preview model" style="width:100%;min-width:0"></select>
     <select id="lab-image-quality" aria-label="GPT image quality" style="width:100%;min-width:0"></select>
     <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
     <p class="help" id="lab-summary" aria-live="polite" hidden
@@ -213,18 +216,24 @@ async function addModelLab() {
     if (event.key === 'Escape' && !lab.hidden) closeLab();
   });
   const node = (id) => lab.querySelector(`#${id}`);
-  const image = node('lab-image-model');
-  const defaultOption = new Option(`Default · ${config.finalModel}`, '');
-  defaultOption.title = `Studio defaults · final ${config.finalModel} · preview ${config.previewModel}`;
-  image.add(defaultOption);
-  for (const model of config.models) {
-    const isDefault = model.id === config.finalModel ? ' · default final'
-      : model.id === config.previewModel ? ' · default preview' : '';
-    const option = new Option(`${model.id} · ${imagePrice(model)}${isDefault}${model.available ? '' : ' · unavailable'}`, model.id);
-    option.disabled = !model.available;
-    option.dataset.family = model.family;
-    image.add(option);
-  }
+  // Two pickers, because the studio renders twice with different jobs: the final is the deliverable
+  // and the preview is the fast sketch. Each starts on the studio default for its own button.
+  const fillModels = (select, fallback, which) => {
+    const option = new Option(`Default · ${fallback}`, '');
+    option.title = `Studio default for the ${which.toLowerCase()}: ${fallback}`;
+    select.add(option);
+    for (const model of config.models) {
+      const isDefault = model.id === fallback ? ` · default ${which.toLowerCase()}` : '';
+      const choice = new Option(`${model.id} · ${imagePrice(model)}${isDefault}${model.available ? '' : ' · unavailable'}`, model.id);
+      choice.disabled = !model.available;
+      choice.dataset.family = model.family;
+      select.add(choice);
+    }
+  };
+  const finalModel = node('lab-model-final');
+  const previewModel = node('lab-model-preview');
+  fillModels(finalModel, config.finalModel, 'Final');
+  fillModels(previewModel, config.previewModel, 'Preview');
   // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI
   // and FLUX have no such setting, so the picker is off while one of them is chosen.
   const quality = node('lab-image-quality');
@@ -232,11 +241,12 @@ async function addModelLab() {
   for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
     quality.add(new Option(`GPT quality · ${value} · ${note}`, value));
   }
+  // Quality is a GPT setting, so it stays available while either picker can reach a GPT model.
   const syncQuality = () => {
-    const family = image.selectedOptions[0]?.dataset.family;
-    quality.disabled = !labAllowed() || Boolean(family && family !== 'gpt');
+    const families = [finalModel, previewModel].map((select) => select.selectedOptions[0]?.dataset.family);
+    quality.disabled = !labAllowed() || families.every((family) => family && family !== 'gpt');
   };
-  image.addEventListener('change', () => { syncQuality(); labChanged(); });
+  for (const select of [finalModel, previewModel]) select.addEventListener('change', () => { syncQuality(); labChanged(); });
   quality.addEventListener('change', labChanged);
   lab.addEventListener('lab-access-change', syncQuality);
   const decision = node('lab-decision-model');
