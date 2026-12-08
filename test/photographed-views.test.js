@@ -568,13 +568,16 @@ test('the body style and make anchor the car in every prompt, and the free-text 
   assert.ok(noPlate.includes('The photographs show no license plate on this car'));
   assert.ok(noPlate.includes('Do not add one, and do not paint any plate'));
   assert.ok(!noPlate.includes('Replace every license plate'), 'the plate description is never sent to a car without one');
-  assert.ok(noPlate.includes('and that no plate was added where the photographs show none'), 'the checklist checks for added plates');
+  assert.ok(noPlate.includes('no plate appears on either bumper'), 'the checklist agrees with the rule');
+  // Nothing in the prompt may name the PITLANE plate for a car that has none: the checklist alone
+  // was enough to make a final paint one.
+  assert.ok(!/PITLANE/.test(noPlate), 'no PITLANE lettering anywhere in a no-plate prompt');
   assert.ok(detected.includes('keeps the car at the size and position it has in that photograph'), 'the checklist checks the framing');
   // Fitment moves the wheels sideways only, never larger.
   const flush = await prompt({ fitment: 'flush' });
   assert.ok(flush.includes('Only the sideways position changes'));
   assert.ok(flush.includes('the wheels never look bigger, taller or with less sidewall'));
-  assert.ok(detected.includes('every plate is the black Pitlane plate reading PITLANE'), 'the checklist confirms the plate');
+  assert.ok(detected.includes('every plate the photographs show is the black Pitlane plate reading PITLANE'), 'the checklist confirms the plate');
   assert.ok(!detected.includes('with its license plate.'), 'the studio rule no longer keeps the original plate');
   const roof = await prompt({ livery: 'roof' });
   assert.ok(roof.includes('This is not a "floating roof" or blacked-out greenhouse'), 'the black roof names the style it must not become');

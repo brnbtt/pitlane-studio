@@ -70,7 +70,7 @@ Deliver the first photograph edited in place, at its exact size, framing and vie
 
 ## Studio check
 
-check that nothing of the original surroundings is left and no lamp, light fixture or ceiling is visible, that every plate is the black Pitlane plate reading PITLANE and that no plate was added where the photographs show none, that the light is the studio standard (key from above and in front, even fill, soft contact shadows, no blown highlights, no vignette), that no dust, speckle or dirt marks are left on the paint
+check that nothing of the original surroundings is left and no lamp, light fixture or ceiling is visible, {{plate_check}}, that the light is the studio standard (key from above and in front, even fill, soft contact shadows, no blown highlights, no vignette), that no dust, speckle or dirt marks are left on the paint
 
 ## Original check
 
@@ -247,6 +247,14 @@ The last image is a flat drawing of this exact wheel design. Copy its spoke coun
 ### product.exhaust
 
 {{product_image}} is a product photo of the exact exhaust tips the client chose. Fit them in place of the photographed exhaust outlets, at the same positions under the rear bumper, copying their shape, size, count per outlet and finish. Copy only the part, never the product photo's background, lighting, camera angle, text or packaging; the product photo itself never appears in the result.
+
+### plates.check.present
+
+every plate the photographs show is the black Pitlane plate reading PITLANE, on the same bumper, at the same size and angle, and no plate appears on an end where the photographs show none
+
+### plates.check.none
+
+no plate appears on either bumper, and no lettering, bracket or plate holder was painted on them
 
 ### plates.present
 
