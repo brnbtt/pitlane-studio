@@ -172,7 +172,9 @@ async function readForm(req, limit = (2 + MAX_REFERENCE_PHOTOS + 8) * MAX_PHOTO_
   for await (const chunk of req) {
     total += chunk.length;
     if (total > limit) {
-      req.destroy();
+      // Drain instead of destroying: a destroyed socket takes the 413 with it and the client only
+      // sees a reset. The declared-length branch above already answers before reading anything.
+      req.resume();
       throw new RequestError(413, tooLarge);
     }
     chunks.push(chunk);
@@ -987,9 +989,12 @@ const server = createServer(async (req, res) => {
   try {
     const portSuffix = server.address().port === 80 ? '' : `:${server.address().port}`;
     const allowedHosts = [`127.0.0.1${portSuffix}`, `localhost${portSuffix}`];
-    if (!allowedHosts.includes(req.headers.host)) throw new RequestError(403, 'Use the local studio address.');
+    // Host names are case-insensitive: LOCALHOST is the same address.
+    if (!allowedHosts.includes(String(req.headers.host || '').toLowerCase())) throw new RequestError(403, 'Use the local studio address.');
     const url = new URL(req.url, 'http://localhost');
     const { pathname } = url;
+    // A liveness probe or `curl -I` uses HEAD; Node drops the body on its own, so it is a GET here.
+    if (req.method === 'HEAD') req.method = 'GET';
     const mode = pathname.startsWith('/api/local/') ? 'local' : pathname.startsWith('/api/dev/') ? 'lab' : 'default';
     if (req.method === 'GET' && pathname === '/api/render-progress') {
       const progress = renderProgress.get(url.searchParams.get('id'))?.progress;
@@ -1084,10 +1089,9 @@ const server = createServer(async (req, res) => {
       throw new RequestError(404, 'Not found.');
     }
     const etag = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
-    // no-cache, not max-age: the studio is edited by hand during a session, and a browser that
-    // trusts a fresh-cached app.js for an hour shows code that no longer exists. The ETag keeps
-    // the revalidation at one 304 per file.
-    res.setHeader('Cache-Control', 'no-cache');
+    // Code and markup are edited by hand during a session, so they revalidate every time (one 304
+    // per file, thanks to the ETag). The drawings never change in a session and are worth caching.
+    res.setHeader('Cache-Control', /\.(?:html|js|css)$/i.test(file) ? 'no-cache' : 'public, max-age=3600');
     res.setHeader('ETag', etag);
     res.setHeader('Last-Modified', info.mtime.toUTCString());
     res.setHeader('Vary', 'Accept-Encoding');
