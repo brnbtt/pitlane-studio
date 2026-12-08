@@ -11,7 +11,8 @@ alone. Committed in small steps; nothing pushed.
   and block every render behind "Different car models in the photos".
 - Answers are validated by value, in every protocol. Only Azure was validated before, so a model
   that skipped `clear_car` produced "could not see a whole car" instead of naming the real problem.
-  `same_model` and the angles are exempt: a missing answer there is unknown, not a failure.
+  `same_model`, the angles, the body style and the model family are exempt: a missing answer there
+  is unknown, not a failure.
 - The runner-up make reached the studio as a catalog record, so the client dropped every one of
   them (`typeof label !== 'string'`). It is a plain name now.
 - The body question accepts `other` and the car questions read the whole photo set, judged on its
@@ -34,8 +35,9 @@ alone. Committed in small steps; nothing pushed.
   pixels. This also strips camera and GPS tags.
 - The Foundry relay being unreachable is a 503, not "this workstation needs approval": the old
   answer sent the user to request access again for a network problem.
-- Static files are compressed and cached by ETag (304 on reload), which takes ~340 KB of text to
-  ~77 KB on first load and to zero on reload.
+- Static files are compressed and cached by ETag (304 on reload), which takes ~348 KB of text to
+  ~88 KB on first load and to zero on reload. Markup and code are `no-cache`; the drawings are
+  cached for an hour.
 - `X-Frame-Options: DENY` and `frame-ancestors 'none'`: the studio can spend credit, and a framed
   copy is same-origin, so the Origin check could not catch a clickjacked click.
 - An empty `progress-id` is "no progress"; a finished render no longer answers 409 for 20 minutes;
@@ -60,8 +62,8 @@ alone. Committed in small steps; nothing pushed.
   layout. The state line uses that instead of comparing the build alone.
 - Download follows the screen: while "Previous preview" is shown, it downloads that image; Compare
   names the left side "Source sheet" when it is the composed sheet.
-- A detection no longer overwrites a make/model typed while it runs (left for a later change: it
-  still writes the field, see the doubts below).
+- A detection still writes the make/model field even if it was edited during the read: that is left
+  open, as listed under "Still open".
 
 ### History (`public/render-history.js`)
 
@@ -106,10 +108,9 @@ alone. Committed in small steps; nothing pushed.
 
 ## Not changed, and why
 
-- **`PITLANE_SHARED_FINAL` in this workstation's `.env` points at `MAI-Image-2.7-Flash`, the
-  preview model.** Finals therefore run at preview quality while the UI calls them finals. This is
-  a cost/quality decision, so it is left as it is: remove the override (or set the non-Flash model)
-  to make "Generate final" use the final tier.
+- **`PITLANE_SHARED_FINAL` is set to `gpt-image-2.5-flare` in this workstation's `.env`**, so
+  shared finals run that model instead of the documented default `MAI-Image-2.7`. That is a
+  cost/quality choice, so it is left as it is; remove the variable to fall back to the default.
 - **`Corolla` and `Corolla Cross`, `Onix` and `Onix Plus` stay in one family.** Splitting them by a
   body word also splits `Up! Cross` and `Astra 500 Sedan`, which the catalog and its tests treat as
   trims. Which variants deserve their own family is a product decision.

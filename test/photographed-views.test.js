@@ -109,7 +109,7 @@ async function captureRender(files, output, panels, fields) {
 
 test('the design bay files, favicon included, are served with their types', async () => {
   const files = [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/catalog.js', 'text/javascript'], ['/views.js', 'text/javascript'],
-    ['/studio.css', 'text/css'], ['/logo.svg', 'image/svg+xml'], ['/coupe.svg', 'image/svg+xml']];
+    ['/studio.css', 'text/css'], ['/logo.svg', 'image/svg+xml'], ['/studio-coupe.webp', 'image/webp']];
   for (const [path, type] of files) {
     const response = await fetch(new URL(path, url));
     assert.equal(response.status, 200, path);

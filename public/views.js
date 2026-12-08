@@ -87,8 +87,7 @@ export function studioViewPlan() {
 // the photos; `studio` redraws every panel at the studio angles.
 export function finalModes(count) {
   if (count <= 0) return [];
-  if (count === 1) return ['photos', 'four'];
-  if (count === 2) return ['photos', 'four'];
+  if (count <= 2) return ['photos', 'four'];
   if (count === 3) return ['four', 'photos'];
   return ['photos', 'studio'];
 }

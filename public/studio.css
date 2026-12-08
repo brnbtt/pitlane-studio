@@ -42,8 +42,6 @@
   --on-accent: #ffffff;
   --focus: #2997ff;
   /* Old accent roles now resolve to neutral contrast. */
-  --accent-text: var(--ink);
-  --accent-line: var(--strong);
   --accent-surface: #2997ff1a;
   /* Status */
   --ok: #34c759;
@@ -56,7 +54,6 @@
   --part-metal: #7a7a7a;
   --car-icon: #d2d2d7;
   --car-roof: #2a2a2c;
-  --overlay: #000000d9;
   --tag: #000000ad;
   --radius: 10px;
   --radius-small: 6px;
@@ -104,7 +101,6 @@
   --part-metal: #b8b8bd;
   --car-icon: #6e6e73;
   --car-roof: #252527;
-  --overlay: #f5f5f7e0;
 }
 
 * { box-sizing: border-box; }
@@ -540,7 +536,6 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 .final-views legend { float: left; margin-bottom: 8px; font-size: 14px; font-weight: 600; letter-spacing: -.015em; }
 .final-views legend + * { clear: both; }
 .plan-summary { padding: 8px 10px; border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--radius-small); font-size: 13px; line-height: 1.4; }
-.plan-summary.info { border-left-color: var(--line-strong); color: var(--muted); }
 .plan-summary.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--ink); }
 .plan-summary.error { border-left-color: var(--error); color: var(--error); }
 .segmented.small label span { pointer-events: none; }
@@ -936,7 +931,6 @@ details[open] > summary .chevron { rotate: 180deg; }
 .product-card .part-check { grid-area: check; display: grid; align-self: start; }
 .product-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 6px; }
 .button.square { width: 32px; padding: 0; }
-.product-apply { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
 .product .help { margin: 0; }
 .product .help:empty, .vehicle-detect .help:empty, .final-views .muted:empty { display: none; }
 .product.busy .product-drop, .product.busy .product-actions label { opacity: .55; pointer-events: none; }
@@ -1015,18 +1009,13 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   --pl-metal: color-mix(in srgb, var(--part-metal) 88%, var(--part-detail));
 }
 .pl-b { fill: var(--car-icon); }
-.pl-c { fill: var(--card); }
 .pl-k { fill: var(--part-detail); }
-.pl-kk { fill: var(--part-detail); stroke: var(--card); paint-order: stroke; }
-.pl-r { fill: var(--car-roof); }
 .pl-t { fill: color-mix(in srgb, var(--part-detail) 38%, #262c2b); stroke: color-mix(in srgb, var(--part-detail) 70%, #262c2b); }
-.pl-tf { fill: color-mix(in srgb, var(--part-detail) 38%, #262c2b); }
 .pl-tg { fill: none; stroke: color-mix(in srgb, var(--part-detail) 40%, var(--card)); }
 .pl-m { fill: var(--pl-metal); stroke: var(--pl-line); }
 .pl-mf { fill: var(--pl-metal); }
 .pl-s { fill: none; stroke: var(--pl-line); }
 .pl-a { fill: var(--accent); stroke: var(--card); paint-order: stroke; }
-.pl-as { fill: none; stroke: var(--accent); }
 .pl-x { stroke: var(--pl-line); }
 .pl-i path, .pl-i circle, .pl-i rect { stroke-linecap: round; stroke-linejoin: round; }
 .card-name {

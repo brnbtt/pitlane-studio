@@ -3,7 +3,7 @@ import { kitArt, vehicleMini, vehicleSide, vehicleSidePart, vehicleTop } from '.
 import { assignDefaultAngles, buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
-import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, MAX_CAR_PHOTOS, PHOTO_TYPES } from './catalog.js';
+import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_CAR_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
 const shortName = (name, max = 26) => {
@@ -77,7 +77,6 @@ const PROFILE_PARTS = {
     ['spoiler', 'roof'], ['spoiler', 'wing']]
     .map(([group, kind]) => [`${group}.${kind}`, (profile) => vehicleSidePart(profile, group, kind)])),
 };
-const profileArt = PROFILE_PARTS;
 const profileCards = [];
 function updateProfileArt() {
   // The empty default shows sedan diagrams until the user picks a body style.
@@ -203,7 +202,7 @@ for (const category of categories) {
     const art = document.createElement('span');
     art.className = 'card-art';
     const key = `${category.id}.${option.id}`;
-    const draw = profileArt[key];
+    const draw = PROFILE_PARTS[key];
     const icon = kitArt[key] ?? partIcons[key];
     if (draw) profileCards.push({ art, draw });
     else if (icon) art.innerHTML = icon;
@@ -317,7 +316,6 @@ kitBox.innerHTML = `
 const productBoxes = [wheelBox, kitBox];
 panels.prepend(...productBoxes);
 
-const boxHasProducts = (box) => (box === wheelBox ? products.has(wheelPart.id) : kitEntries().length > 0);
 function showProductPanel(box, open) {
   box.querySelector('.product-panel').hidden = !open;
   box.querySelector('.product-open').hidden = open;

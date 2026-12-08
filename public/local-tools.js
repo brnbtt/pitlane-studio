@@ -251,8 +251,7 @@ async function addModelLab() {
   decision.addEventListener('change', labChanged);
   lab.addEventListener('decision-run', ({ detail: result }) => {
     const stats = result.decisionLab;
-    const kind = result.checkPhotos ? 'Photo check' : 'Recognition';
-    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
+        const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
     const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)}s` : '';
     const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ${usd(stats.cost)}`) : '';
     labSummary.decision = `Dec ${outcome}${cost}${timing}`;
