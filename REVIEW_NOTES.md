@@ -108,9 +108,8 @@ alone. Committed in small steps; nothing pushed.
 
 ## Not changed, and why
 
-- **`PITLANE_SHARED_FINAL` is set to `gpt-image-2.5-flare` in this workstation's `.env`**, so
-  shared finals run that model instead of the documented default `MAI-Image-2.7`. That is a
-  cost/quality choice, so it is left as it is; remove the variable to fall back to the default.
+- **`PITLANE_SHARED_FINAL=gpt-image-2.5-flare` is deliberate**: it keeps finals on that model
+  without editing anything per session. Not an issue; do not "fix" it.
 - **`Corolla` and `Corolla Cross`, `Onix` and `Onix Plus` stay in one family.** Splitting them by a
   body word also splits `Up! Cross` and `Astra 500 Sedan`, which the catalog and its tests treat as
   trims. Which variants deserve their own family is a product decision.
@@ -130,6 +129,12 @@ alone. Committed in small steps; nothing pushed.
   need a redeploy.
 - **A detection still writes the make/model field** even if it was edited while the read ran. The
   field is guarded against a changed photo and a started render, not against typing.
+
+## Deferred on purpose
+
+- **Sedan spoiler art** stays the straight-on rear view while the other five bodies use a side
+  crop: there is no sedan side drawing with a spoiler, so fixing it means drawing one.
+- **The three oranges** in the part icons stay for now; unifying them means reprocessing ~75 files.
 
 ## Second pass (same day, 30 more reviewers, whole tree)
 
@@ -169,8 +174,7 @@ Fixed after the first pass was committed:
 - **Duplicate photo angles** from the model are still accepted onto two tiles; only the plan error
   shows, naming no photo.
 - **No cancel** for a local render or a stuck photo read, and no queue depth in the progress line.
-- **Render history** stores full PNGs (30-200 MB) and decodes all of them to list; a derived WebP
-  preview per record is the fix and needs a schema change.
+- **Render history** stores full PNGs (30-200 MB) and decodes all of them to list. The image can now be opened at full size in its own tab; a derived WebP preview per record is still the storage fix and needs a schema change.
 - **Relay** (`foundry-relay/`): quota reserved before validation, one AbortSignal shared across
   retries, owner route protected only by the function key, pairing budget global and anonymous.
 - **A detection still writes the make/model field** if it was edited while the read ran.
