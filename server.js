@@ -367,14 +367,18 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   // A car with no plate gets no plate paragraph at all: describing the PITLANE plate is what makes
   // a model paint one. The studio's photo check answers `plates`; without an answer, the plate
   // replacement is described, as before.
-  const noPlates = form.get('plates') === 'none';
+  // Only a positive answer replaces plates. With no answer — the studio can render while the photo
+  // check is still reading — the bumpers stay exactly as photographed, because a phantom plate on a
+  // car that has none is a visible defect, while a photographed plate left in place is not.
+  const platesField = form.get('plates');
+  const noPlates = !['front', 'rear', 'both'].includes(platesField);
   const plateRule = sections.get(noPlates ? 'plates.none' : 'plates.present');
   // The closing check names plates too, so it has to agree: a checklist that still mentions the
   // PITLANE plate is enough for a model to paint one after a section said it must not.
   const plateCheck = sections.get(noPlates ? 'plates.check.none' : 'plates.check.present');
   if (!plateRule || !plateCheck) throw new RequestError(500, 'Missing or empty plate section in IMAGE_PROMPT.md.');
   // One line per render, so a plate that appears anyway can be traced to the rule that was sent.
-  console.log(`Plates: ${noPlates ? 'none (keep both bumpers bare)' : 'present (PITLANE plate)'}`);
+  console.log(`Plates: ${noPlates ? 'none (keep both bumpers bare)' : 'present (PITLANE plate)'} (field ${JSON.stringify(platesField)})`);
   let changeCount = 0;
   const productImages = new Map(products.map(({ part, fromEnd }) => [`product.${part.id}`, FROM_END[fromEnd]]));
   const text = (heading) => {

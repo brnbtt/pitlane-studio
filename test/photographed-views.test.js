@@ -556,29 +556,32 @@ test('the body style and make anchor the car in every prompt, and the free-text 
   assert.ok(detected.includes('no ceiling, no lamps, light fixtures, light strips, softboxes'));
   assert.ok(detected.includes('never the original surroundings, even partly'), 'the preview wording repeats the studio rule');
   assert.ok(!/overhead strip softbox/.test(detected), 'nothing asks for visible overhead lights');
-  // A car with a plate gets the Pitlane plate; a car with none gets the no-plate wording and never
-  // the description, which is what used to make the model paint one.
-  assert.ok(detected.includes('Replace every license plate or dealer plate that the photographs show'), 'a plated car keeps its plate replaced');
-  assert.ok(detected.includes('only the word PITLANE in clean white capital letters'));
-  assert.ok(detected.includes('with no logo, symbol or icon beside it'), 'the plate carries the name only');
-  assert.ok(detected.includes('One single line of text, the word PITLANE, no second line'));
-  assert.ok(detected.includes('A bumper with no plate, or with only an empty mount, bracket or recess, keeps no plate'));
-  assert.ok(!detected.includes('or plate holder'), 'an empty plate holder is not a plate to replace');
-  const noPlate = await prompt({ plates: 'none' });
-  assert.ok(noPlate.includes('The photographs show no license plate on this car'));
-  assert.ok(noPlate.includes('Do not add one, and do not paint any plate'));
-  assert.ok(!noPlate.includes('Replace every license plate'), 'the plate description is never sent to a car without one');
-  assert.ok(noPlate.includes('no plate appears on either bumper'), 'the checklist agrees with the rule');
-  // Nothing in the prompt may name the PITLANE plate for a car that has none: the checklist alone
-  // was enough to make a final paint one.
-  assert.ok(!/PITLANE/.test(noPlate), 'no PITLANE lettering anywhere in a no-plate prompt');
+  // Only a positive plate answer replaces plates. With no answer, and with "none", the bumpers
+  // stay exactly as photographed and the PITLANE wording is never sent.
+  const plated = await prompt({ plates: 'both' });
+  assert.ok(plated.includes('Replace every license plate or dealer plate that the photographs show'), 'a plated car keeps its plate replaced');
+  assert.ok(plated.includes('only the word PITLANE in clean white capital letters'));
+  assert.ok(plated.includes('with no logo, symbol or icon beside it'), 'the plate carries the name only');
+  assert.ok(plated.includes('One single line of text, the word PITLANE, no second line'));
+  assert.ok(plated.includes('A bumper with no plate, or with only an empty mount, bracket or recess, keeps no plate'));
+  assert.ok(!plated.includes('or plate holder'), 'an empty plate holder is not a plate to replace');
+  for (const fields of [{ plates: 'none' }, {}]) {
+    const noPlate = await prompt(fields);
+    assert.ok(noPlate.includes('The photographs show no license plate on this car'), JSON.stringify(fields));
+    assert.ok(noPlate.includes('Do not add one, and do not paint any plate'));
+    assert.ok(!noPlate.includes('Replace every license plate'), 'the plate description is never sent to a car without one');
+    assert.ok(noPlate.includes('no plate appears on either bumper'), 'the checklist agrees with the rule');
+    // Nothing in the prompt may name the PITLANE plate for a car that has none: the checklist
+    // alone was enough to make a final paint one.
+    assert.ok(!/PITLANE/.test(noPlate), 'no PITLANE lettering anywhere in a no-plate prompt');
+  }
   assert.ok(detected.includes('keeps the car at the size and position it has in that photograph'), 'the checklist checks the framing');
   // Fitment moves the wheels sideways only, never larger.
   const flush = await prompt({ fitment: 'flush' });
   assert.ok(flush.includes('Only the sideways position changes'));
   assert.ok(flush.includes('the wheels never look bigger, taller or with less sidewall'));
-  assert.ok(detected.includes('every plate the photographs show is the black Pitlane plate reading PITLANE'), 'the checklist confirms the plate');
-  assert.ok(!detected.includes('with its license plate.'), 'the studio rule no longer keeps the original plate');
+  assert.ok(plated.includes('every plate the photographs show is the black Pitlane plate reading PITLANE'), 'the checklist confirms the plate');
+  assert.ok(!plated.includes('with its license plate.'), 'the studio rule no longer keeps the original plate');
   const roof = await prompt({ livery: 'roof' });
   assert.ok(roof.includes('This is not a "floating roof" or blacked-out greenhouse'), 'the black roof names the style it must not become');
   assert.ok(roof.includes('the wide panel that runs from the roof down to the trunk lid'), 'a sedan rear pillar stays body color');
