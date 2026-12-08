@@ -138,7 +138,9 @@ function showModelLab(lab) {
   const toggle = byId('dev-models');
   if (toggle) toggle.hidden = !allowed;
   if (!allowed) lab.hidden = true;
-  for (const id of ['lab-model-final', 'lab-model-preview']) lab.querySelector(`#${id}`).disabled = !allowed;
+  for (const id of ['lab-model-final', 'lab-model-preview', 'lab-quality-final', 'lab-quality-preview']) {
+    lab.querySelector(`#${id}`).disabled = !allowed;
+  }
   lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
   lab.dispatchEvent(new Event('lab-access-change'));
   lab.dispatchEvent(new Event('recognition-state-change'));
@@ -185,9 +187,11 @@ async function addModelLab() {
     <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
     <label class="micro" for="lab-model-final">Final render model</label>
     <select id="lab-model-final" aria-label="Final render model" style="width:100%;min-width:0"></select>
+    <select id="lab-quality-final" aria-label="Final GPT quality" style="width:100%;min-width:0"></select>
     <label class="micro" for="lab-model-preview">Preview model</label>
     <select id="lab-model-preview" aria-label="Preview model" style="width:100%;min-width:0"></select>
-    <select id="lab-image-quality" aria-label="GPT image quality" style="width:100%;min-width:0"></select>
+    <select id="lab-quality-preview" aria-label="Preview GPT quality" style="width:100%;min-width:0"></select>
+    <label class="micro" for="lab-decision-model">Vehicle decision model</label>
     <select id="lab-decision-model" aria-label="Vehicle decision model" style="width:100%;min-width:0"></select>
     <p class="help" id="lab-summary" aria-live="polite" hidden
        style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>`;
@@ -234,21 +238,47 @@ async function addModelLab() {
   const previewModel = node('lab-model-preview');
   fillModels(finalModel, config.finalModel, 'Final');
   fillModels(previewModel, config.previewModel, 'Preview');
-  // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI
-  // and FLUX have no such setting, so the picker is off while one of them is chosen.
-  const quality = node('lab-image-quality');
-  quality.add(new Option(`GPT quality · studio default (${config.imageQuality})`, ''));
-  for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
-    quality.add(new Option(`GPT quality · ${value} · ${note}`, value));
-  }
-  // Quality is a GPT setting, so it stays available while either picker can reach a GPT model.
+  // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI and
+  // FLUX have no such setting. Each button has its own, so the final's effort sits under the final
+  // model instead of under the preview.
+  const fillQuality = (select, which) => {
+    select.add(new Option(`${which} quality · studio default (${config.imageQuality})`, ''));
+    for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
+      select.add(new Option(`${which} quality · ${value} · ${note}`, value));
+    }
+  };
+  const finalQuality = node('lab-quality-final');
+  const previewQuality = node('lab-quality-preview');
+  fillQuality(finalQuality, 'Final');
+  fillQuality(previewQuality, 'Preview');
   const syncQuality = () => {
-    const families = [finalModel, previewModel].map((select) => select.selectedOptions[0]?.dataset.family);
-    quality.disabled = !labAllowed() || families.every((family) => family && family !== 'gpt');
+    const [finalFamily, previewFamily] = [finalModel, previewModel].map((select) => select.selectedOptions[0]?.dataset.family);
+    finalQuality.disabled = !labAllowed() || Boolean(finalFamily && finalFamily !== 'gpt');
+    previewQuality.disabled = !labAllowed() || Boolean(previewFamily && previewFamily !== 'gpt');
   };
   for (const select of [finalModel, previewModel]) select.addEventListener('change', () => { syncQuality(); labChanged(); });
-  quality.addEventListener('change', labChanged);
+  for (const select of [finalQuality, previewQuality]) select.addEventListener('change', labChanged);
   lab.addEventListener('lab-access-change', syncQuality);
+  // The picks are remembered in this browser, so a dev changes a model once and keeps it without
+  // editing .env for every session. Only /dev.html renders honour them.
+  const save = (key, select) => {
+    try {
+      if (select.value) localStorage.setItem(`pitlane.lab.${key}`, select.value);
+      else localStorage.removeItem(`pitlane.lab.${key}`);
+    } catch { /* private mode */ }
+  };
+  const restore = (key, select) => {
+    try {
+      const value = localStorage.getItem(`pitlane.lab.${key}`);
+      if (value && [...select.options].some((option) => option.value === value && !option.disabled)) select.value = value;
+    } catch { /* private mode */ }
+  };
+  const saved = [['model.final', finalModel], ['quality.final', finalQuality], ['model.preview', previewModel], ['quality.preview', previewQuality]];
+  for (const [key, select] of saved) {
+    restore(key, select);
+    select.addEventListener('change', () => save(key, select));
+  }
+  syncQuality();
   const decision = node('lab-decision-model');
   decision.add(new Option(`Lab default · ${config.decisionModel}`, ''));
   for (const model of config.decisionModels) {
@@ -258,7 +288,17 @@ async function addModelLab() {
     option.disabled = !model.available;
     decision.add(option);
   }
-  decision.addEventListener('change', labChanged);
+  try {
+    const savedDecision = localStorage.getItem('pitlane.lab.decision');
+    if (savedDecision && [...decision.options].some((option) => option.value === savedDecision && !option.disabled)) decision.value = savedDecision;
+  } catch { /* private mode */ }
+  decision.addEventListener('change', () => {
+    try {
+      if (decision.value) localStorage.setItem('pitlane.lab.decision', decision.value);
+      else localStorage.removeItem('pitlane.lab.decision');
+    } catch { /* private mode */ }
+    labChanged();
+  });
   lab.addEventListener('decision-run', ({ detail: result }) => {
     const stats = result.decisionLab;
         const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
