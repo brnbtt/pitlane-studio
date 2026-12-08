@@ -942,17 +942,15 @@ async function checkRender(req, res, mode) {
   if (!(photo instanceof File) || !PHOTO_TYPES.includes(photo.type) || !photo.size) {
     throw new RequestError(400, 'Send the rendered JPEG, PNG or WebP image.');
   }
-  let service;
-  if (local) service = localDecisionService();
-  else if (shared) {
-    service = { relay: true, key: relayKey, protocol: sharedDecision === 'gpt-6-luna' ? 'microsoft' : 'luna',
-      deployment: sharedDecision, url: `${foundryRelay}/api/decision` };
-  } else {
-    const model = lab && form.has('decision-model') ? form.get('decision-model') : vehicleRecognitionModel;
-    service = lab ? decisionService(model) : decisionService(vehicleRecognitionModel);
-  }
+  // Same service shape as recognition: the relay's SystemOne protocol is selected by the model,
+  // and the shared deployments speak `microsoft` for Microsoft-Decision-1.1.
+  const defaultModel = shared ? sharedDecision : lab ? labDecisionModel : vehicleRecognitionModel;
+  const model = lab && form.has('decision-model') ? form.get('decision-model') : defaultModel;
+  const service = shared
+    ? { relay: true, key: relayKey, protocol: model === sharedDecision ? 'microsoft' : 'luna', deployment: model, url: `${foundryRelay}/api/decision` }
+    : local ? localDecisionService() : decisionService(model);
   if (!service) throw new RequestError(503, 'Configure a decision model in .env and restart to check a render.');
-  const stats = { model: service.deployment ?? vehicleRecognitionModel, calls: 0, milliseconds: 0, cost: 0 };
+  const stats = { model, calls: 0, milliseconds: 0, cost: 0 };
   const onDecision = lab ? (response, milliseconds) => {
     const cost = decisionListCost(stats.model, response);
     stats.calls += 1;
