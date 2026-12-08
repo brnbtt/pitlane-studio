@@ -657,6 +657,9 @@ test('Jev reads the car from the preview photo and answers make, model and body 
     assert.ok(Math.max(width, height) <= 1568 && Math.min(width, height) >= 280, `${width}x${height} fits the decision API`);
     assert.ok(Object.values(first.decision.questions.make.criteria).includes('Mazda'), 'the FIPE makes travel as choice options');
     assert.equal(first.decision.questions.body.type, 'choice');
+    // A single photo still fits the plate question in the same four-question call.
+    assert.equal(first.decision.questions.plates.type, 'choice');
+    assert.equal(result.plates, 'none', 'the render will not be told to replace a plate this car has not got');
     assert.ok(Object.values(second.decision.questions.model.criteria).includes('RX-7'), 'the chosen make models travel as choice options');
   } finally {
     server.off('message', collect);

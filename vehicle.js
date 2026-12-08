@@ -648,6 +648,10 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
   };
   if (jpegs.length > 1) {
     firstQuestions.same_model = { type: 'noul', instructions: SAME_MODEL_QUESTION };
+  } else {
+    // One photo leaves a slot free in the four-question call: use it for the plates, so a car
+    // photographed without one never receives the plate replacement wording.
+    firstQuestions.plates = { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA };
   }
   const first = await decide(request, (references) => ({ market: 'Brazil', photos: references }), firstQuestions, jpegs);
   const sameModel = jpegs.length > 1 ? sameModelOf(first) : 1;
@@ -690,6 +694,7 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
     ? modelOptions.get(second?.model?.choice)
     : null;
   return {
+    plates: readPlates(first),
     make: make.name,
     model: family,
     vehicle: family ? `${make.name} ${family}` : make.name,

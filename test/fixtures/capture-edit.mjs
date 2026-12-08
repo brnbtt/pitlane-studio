@@ -51,6 +51,7 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
         body: { type: 'choice', choice: 'coupe', confidence: 0.82, probabilities: {} }
       };
       if (questions.same_model) answers.same_model = { type: 'noul', noul: 0.2 };
+      if (questions.plates) answers.plates = { type: 'choice', choice: 'none', confidence: 0.9, probabilities: {} };
     }
     // Photo angles: the first photo reads as a front three-quarter, every other one as a rear one.
     // The rear answer is a low-confidence top pick, under 0.5 but still worth applying.

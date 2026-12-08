@@ -1654,10 +1654,12 @@ async function loadPhotos(event) {
   // Adding a photo keeps the identity but checks that the set still shows one car.
   if (!loaded || !recognitionAvailable() || !photo) return;
   if (!replaced) {
-    if (photos.length > 1) void detectVehicle({ checkPhotos: true });
+    void detectVehicle({ checkPhotos: true });
   } else if (!vehicleName.value.trim()) {
+    // The full read also answers the plate question for a single photo.
     void detectVehicle();
-  } else if (photos.length > 1) {
+  } else {
+    // The photo check is what decides the plate paragraph, so it runs for one photo too.
     void detectVehicle({ checkPhotos: true });
   }
 }
@@ -1818,6 +1820,7 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     }
     showModelOptions(result);
     photosMismatch = sameModelVerdict(result.sameModel);
+    if (typeof result.plates === 'string') platesSeen = result.plates;
     const rival = Array.isArray(result.alternatives) && result.alternatives.length ? Number(result.alternatives[0].probability) || 0 : 0;
     const mismatchNote = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
     if (confidence < 0.6 || confidence - rival < 0.15) {
