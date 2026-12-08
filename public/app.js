@@ -768,8 +768,11 @@ function updateVehicleSummary() {
   const style = BODY_STYLES.find(({ id }) => id === bodyStyle.value);
   byId('build-name').textContent = name || (photo ? 'Client car' : 'New build');
   byId('vehicle-title').textContent = name || (photo ? 'Make and model not set' : 'No car loaded');
-  byId('vehicle-body').hidden = !style || style.id === 'auto';
-  byId('vehicle-body').textContent = style?.label ?? '';
+  // The body style is part of the car's identity, so the card shows it beside the name instead of
+  // leaving it to the select below.
+  const bodyLabel = style && style.id !== 'auto' ? style.label : '';
+  byId('vehicle-body').hidden = !bodyLabel;
+  byId('vehicle-body').textContent = bodyLabel;
   byId('vehicle-art').innerHTML = vehicleMini(bodyStyle.value || 'sedan');
 }
 
