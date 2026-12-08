@@ -366,8 +366,8 @@ test('a GT wing is a numbered change that shows from the front too', async () =>
   const line = wing.match(/^1\. .*$/m)[0];
   assert.ok(line.includes('in a front three-quarter or side view the blade and endplates rise above the rear deck'));
   // From straight ahead it is optional: drawn only when placed correctly, otherwise left out.
-  assert.ok(line.includes('In a straight front view the wing is optional: show it only if you can place it correctly'));
-  assert.ok(line.includes('a missing wing there is acceptable, a wing on, above or in front of the roof is not.'));
+  assert.ok(line.includes('In a straight front view show only its two endplates and the short ends of its blade'));
+  assert.ok(line.includes('Never place the blade on, above or in front of the roof'));
   // A big wing on the deck lid, never a small one and never on or above the roof.
   assert.ok(line.includes('sized like a real aftermarket wing fitted to this car'));
   assert.ok(line.includes('never sticks out past the body sides'), 'the wing is never wider than the car');
@@ -394,7 +394,7 @@ test('spoilers follow the rear shape: trunk lid, tailgate, or both when the body
   assert.ok(unknown.includes('bolted to the trunk lid'));
   assert.match(unknown, /If the car has a tailgate that carries the rear glass instead of a trunk lid: .*seat the new leading edge flush against the top of the tailgate/);
   // Lip and roof spoiler have tailgate wording too; a ducktail does not fit a tailgate.
-  const lip = await prompt({ body: 'suv', spoiler: 'lip' });
+  const lip = await prompt({ body: 'hatchback', spoiler: 'lip' });
   assert.match(lip, /slim factory-style lip.*top edge of the tailgate above the rear glass/);
   assert.ok(lip.includes('No endplates, upright fins, supports or gap beneath the mount.'));
   // The sport spoiler is deeper than the lip, with the same low mount and normal occlusion.
@@ -407,6 +407,13 @@ test('spoilers follow the rear shape: trunk lid, tailgate, or both when the body
   assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { body: 'hatchback', spoiler: 'ducktail' })),
     '400 Ducktail does not fit this body style. Choose another rear spoiler.');
   assert.ok((await prompt({ body: 'sedan', spoiler: 'ducktail' })).includes('ducktail spoiler molded into the trunk lid'));
+  // Each body style is offered its own spoilers only.
+  assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { body: 'sedan', spoiler: 'roof' })),
+    '400 Roof does not fit this body style. Choose another rear spoiler.');
+  assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { body: 'suv', spoiler: 'lip' })),
+    '400 Lip does not fit this body style. Choose another rear spoiler.');
+  assert.equal(await failure(await render([['photo', 'red']], 'preview', [], { body: 'pickup', spoiler: 'ducktail' })),
+    '400 Ducktail does not fit this body style. Choose another rear spoiler.');
 });
 
 test('the Gloss black checkbox colors a new spoiler or the factory one and overrides the spoiler wording', async () => {
@@ -454,6 +461,9 @@ test('rear-only parts are optional and anchored to the rear bumper, never forced
   assert.ok(mixed.includes('- Exhaust tips exist only at the bottom of the rear bumper'), 'exhaust is listed in the optional block');
   assert.ok(mixed.includes('Never place them on the front bumper, fog lights, grille, sides, sills or wheels.'));
   assert.ok(mixed.includes('- A diffuser sits only under the rear bumper'));
+  // From the front three-quarter the diffuser shows at most its lower edge, never fins on the rear corner.
+  assert.ok(mixed.includes('with no fins, blades, canards or vertical pieces on the rear corner or behind the rear wheel'));
+  assert.ok(mixed.includes('its fins never appear on the rear corner, behind the rear wheel or along the side'));
   assert.ok(mixed.indexOf('Rear-only') < mixed.indexOf('Before finishing'), 'the optional block comes before the checklist');
   // A build of rear parts only still renders, without an empty numbered list.
   const rearOnly = await prompt({ paint: 'original', exhaust: 'quad' });
@@ -479,7 +489,7 @@ test('a four-view final places each photo at its angle and asks for every other 
   assert.ok(edit.prompt.includes('exactly four panels'));
   // Panels keep their scale: no zoom on photographed panels, margins everywhere, drawn panels at the same car height.
   assert.ok(edit.prompt.includes('the car keeps exactly the size and position it has in its source panel, with no zoom and no crop'));
-  assert.ok(edit.prompt.includes('never touching or cut by a panel edge'));
+  assert.ok(edit.prompt.includes('where a panel edge cuts the car, the same edge cuts it in the result'));
   // Front panels keep the real mounting and only show what the camera can see.
   assert.ok(edit.prompt.includes('A front three-quarter panel shows only the portion of a rear part that naturally clears the body'));
   assert.ok(edit.prompt.includes('Do not raise, tilt, enlarge, or move a part just to expose it.'));
@@ -547,17 +557,35 @@ test('the body style and make anchor the car in every prompt, and the free-text 
   assert.ok(detected.includes('never the original surroundings, even partly'), 'the preview wording repeats the studio rule');
   assert.ok(!/overhead strip softbox/.test(detected), 'nothing asks for visible overhead lights');
   // Every render swaps the plates for the Pitlane plate, and adds none where the photo has none.
-  assert.ok(detected.includes('Replace every license plate, dealer plate or plate holder on the car, front and rear, with a Pitlane studio plate'));
+  assert.ok(detected.includes('Replace every license plate or dealer plate that the photographs show on the car, front and rear, with a Pitlane studio plate'));
   assert.ok(detected.includes('only the word PITLANE in clean white capital letters'));
   assert.ok(detected.includes('with no logo, symbol or icon beside it'), 'the plate carries the name only');
   assert.ok(detected.includes('one single line of text, the word PITLANE, with no second line, tagline, small print'));
   assert.ok(detected.includes('Where the car has no plate in the photograph, add none.'));
+  // Only an existing plate is replaced: an empty bumper or mount, or a drawn end, gets none.
+  assert.ok(!detected.includes('or plate holder'), 'an empty plate holder is not a plate to replace');
+  assert.ok(detected.includes('or with only an empty mount, bracket or recess, gets no plate'));
+  assert.ok(detected.includes('only if a photograph shows a plate on that same end'));
+  assert.ok(detected.includes('and that no plate was added where the photographs show none'), 'the checklist checks for added plates');
+  // The no-plate rule comes before the plate is described, so the description does not invite one.
+  assert.ok(detected.indexOf('a bumper that shows no plate keeps no plate') < detected.indexOf('Replace every license plate'));
+  assert.ok(detected.includes('keeps the car at the size and position it has in that photograph'), 'the checklist checks the framing');
+  // Fitment moves the wheels sideways only, never larger.
+  const flush = await prompt({ fitment: 'flush' });
+  assert.ok(flush.includes('Only the sideways position changes'));
+  assert.ok(flush.includes('the wheels never look bigger, taller or with less sidewall'));
   assert.ok(detected.includes('every plate is the black Pitlane plate reading PITLANE'), 'the checklist confirms the plate');
   assert.ok(!detected.includes('with its license plate.'), 'the studio rule no longer keeps the original plate');
   const roof = await prompt({ livery: 'roof' });
   assert.ok(roof.includes('This is not a "floating roof" or blacked-out greenhouse'), 'the black roof names the style it must not become');
   assert.ok(roof.includes('the wide panel that runs from the roof down to the trunk lid'), 'a sedan rear pillar stays body color');
   assert.ok(roof.includes('The black never runs down any pillar'));
+  assert.ok(roof.includes('the black stops where the flat top starts to turn down'), 'the strip above the doors keeps its color');
+  // Blades are a visible black part, never body color, and stop at the rear arch.
+  const blades = await prompt({ skirts: 'blades' });
+  assert.ok(blades.includes('Add gloss black side skirt blades'));
+  assert.ok(blades.includes('Black, never body color'));
+  assert.ok(blades.includes('nothing of it continues behind the rear wheel'));
   // With a new body color, body-color pillars take the new color instead of "staying as photographed".
   const redRoof = await prompt({ paint: 'red', livery: 'roof' });
   assert.ok(redRoof.includes('takes the car\'s body color (the new body color when one is requested)'), 'pillars follow the new paint, not black');
@@ -794,6 +822,37 @@ test('the image lab sets the GPT quality for one render, and only the lab can', 
   assert.equal(standard.status, 200);
   assert.equal((await sent)[0].quality, undefined);
   assert.equal(standard.headers.get('x-pitlane-quality'), null);
+});
+
+test('a single-photo GPT final keeps the photo shape instead of a letterboxed 16:9 input', async () => {
+  const endpoint = new URL('/api/dev/render', url);
+  const send = async (width, height, fields = {}) => {
+    const form = buildForm('sheet', fields);
+    form.set('image-model', 'gpt-image-2.5-flare');
+    form.set('photo', new Blob([await png('red', width, height)], { type: 'image/png' }), 'car.png');
+    const sent = once(server, 'message');
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    const [edit] = await sent;
+    const result = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    return { edit, result };
+  };
+  // A 3:2 landscape photo goes as it is, with the matching 3:2 output size.
+  const landscape = await send(300, 200);
+  assert.deepEqual([landscape.edit.images[0].width, landscape.edit.images[0].height], [300, 200]);
+  assert.equal(landscape.edit.size, '1536x1024');
+  assert.ok(landscape.edit.prompt.includes('in the same aspect ratio and framing as the first image'));
+  assert.deepEqual([landscape.result.width, landscape.result.height], [1920, 1080], 'the download is still framed in 16:9');
+  // Portrait and square photos pick their own sizes.
+  assert.equal((await send(200, 300)).edit.size, '1024x1536');
+  assert.equal((await send(200, 200)).edit.size, '1024x1024');
+  // A preview is not a final: its size stays automatic.
+  const form = buildForm('preview');
+  form.set('image-model', 'gpt-image-2.5-flare');
+  form.set('photo', new Blob([await png('red', 300, 200)], { type: 'image/png' }), 'car.png');
+  const sent = once(server, 'message');
+  assert.equal((await fetch(endpoint, { method: 'POST', body: form })).status, 200);
+  assert.equal((await sent)[0].size, 'auto');
 });
 
 test('GPT Image gets sixteen separate inputs and keeps the product last when the layout fills a slot', async () => {

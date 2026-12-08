@@ -1,8 +1,61 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { PRODUCT_PARTS } from '../public/catalog.js';
-import { groupFamilies, identifyPart, modelGroup, modelGroupLabel, prettyFamily, prettyMake, prettyModel } from '../vehicle.js';
+import { BODY_STYLES, PRODUCT_PARTS } from '../public/catalog.js';
+import { groupFamilies, identifyPart, identifyVehicle, modelGroup, modelGroupLabel, prettyFamily, prettyMake, prettyModel } from '../vehicle.js';
+
+// Recognition runs without the network: the catalog is injected and the decision service answers
+// from a canned map of answers, so every confidence rule can be exercised in isolation.
+const offlineCatalog = new Map([
+  [38, { code: 38, name: 'Mazda', models: ['RX-7 2.6 Turbo', 'MX-5 1.8'] }],
+  [59, { code: 59, name: 'VW', models: ['Gol 1.0'] }]
+]);
+const photoFile = async () => new File([await sharp({ create: { width: 400, height: 300, channels: 3, background: 'gray' } }).png().toBuffer()], 'car.png', { type: 'image/png' });
+const stubService = (answer) => ({
+  protocol: 'jev', key: 'stub', url: 'https://decision.stub/jev',
+  fetch: async (_, { body }) => Response.json({ answers: answer(JSON.parse(body).questions) })
+});
+const carAnswers = (extra = {}) => (questions) => ({
+  clear_car: { type: 'noul', noul: 0.9 },
+  make: { type: 'choice', choice: 'make-38', confidence: 1, probabilities: { 'make-38': 1, 'make-59': 0.2 } },
+  body: { type: 'choice', choice: 'coupe', confidence: 0.82, probabilities: {} },
+  ...('model' in questions ? { model: { type: 'choice', choice: 'model-0', confidence: 0.86, probabilities: {} } } : {}),
+  ...extra
+});
+
+test('a skipped same-car answer is unknown, never a mismatch, and a make alternative is a name', async () => {
+  const file = await photoFile();
+  const service = stubService(carAnswers());
+  const result = await identifyVehicle({ files: [file, file], bodyStyles: BODY_STYLES, viewAngles: [], offlineCatalog, service });
+  // The model was never asked to answer same_model, and that must not read as "different cars",
+  // which blocks the whole render in the design bay.
+  assert.equal(result.sameModel, null);
+  assert.match(result.vehicle, /^Mazda /);
+  // A runner-up make reaches the studio as the name it can show, not as a catalog record.
+  const weak = await identifyVehicle({ files: [file], bodyStyles: BODY_STYLES, viewAngles: [], offlineCatalog,
+    service: stubService((questions) => ({ ...carAnswers()(questions), model: { type: 'choice', choice: 'model-other', confidence: 0.1 } })) });
+  assert.ok(weak.alternatives.every(({ label }) => typeof label === 'string'));
+});
+
+test('an unanswered question is rejected in every protocol, not read as a photo without a car', async () => {
+  const file = await photoFile();
+  const withoutClearCar = stubService((questions) => {
+    const answers = carAnswers()(questions);
+    delete answers.clear_car;
+    return answers;
+  });
+  await assert.rejects(
+    identifyVehicle({ files: [file], bodyStyles: BODY_STYLES, viewAngles: [], offlineCatalog, service: withoutClearCar }),
+    (error) => error.status === 422 && error.message.includes('did not answer all questions')
+  );
+});
+
+test('a body style the model cannot place answers other and is left unknown', async () => {
+  const file = await photoFile();
+  const result = await identifyVehicle({ files: [file], bodyStyles: BODY_STYLES, viewAngles: [], offlineCatalog,
+    service: stubService((questions) => ({ ...carAnswers()(questions), body: { type: 'choice', choice: 'other', confidence: 0.9 } })) });
+  assert.equal(result.body, null);
+});
 
 test('a product photo is classified against every kit part, and only a known answer is kept', async () => {
   const bytes = await sharp({ create: { width: 400, height: 300, channels: 3, background: 'gray' } }).png().toBuffer();
