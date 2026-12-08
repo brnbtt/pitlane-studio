@@ -74,5 +74,10 @@ export function requestFoundryAccess(name) {
 export async function approvedFoundryToken() {
   const stored = await savedAccess();
   const { state } = await relayStatus(stored);
-  return state === 'approved' ? stored.token : null;
+  if (state === 'approved') return stored.token;
+  // The caller reports the difference: an unreachable relay is a network problem, not a device
+  // that lost its approval, and telling the user otherwise sends them to re-request access.
+  const error = new Error(state === 'offline' ? 'offline' : state);
+  error.state = state;
+  throw error;
 }

@@ -1,15 +1,24 @@
 // Pure helpers for the design bay's photo sheet. No DOM access, so the tests import them too.
 import { FOUR_VIEW_PANELS, VIEW_ANGLES } from './catalog.js';
 
-// A file name such as "traseira.jpg" or "rear-left.png" is usually the best first guess.
+// A file name such as "traseira.jpg" or "rear-left.png" is usually the best first guess. The
+// quarter-view patterns come first and need a "3/4", "quarter", "left" or "right"; a bare "rear"
+// or "front" is the straight view. Words are matched whole, so "hatchback" or "background" is not
+// read as "back" and "inside" is not read as "side".
+const QUARTER = String.raw`[ \-]*(?:34|3[ \-]?4|quarter|left|right|esq\w*|dir\w*)`;
 const ANGLE_HINTS = [
-  ['rear34', /tr[aá]s|rear|back/i],
-  ['side', /lateral|lado|side|perfil|profile/i],
-  ['front34', /frente|front|dianteir/i]
+  ['front34', new RegExp(String.raw`\b(?:front|frente|dianteir\w*)\b` + QUARTER)],
+  ['rear34', new RegExp(String.raw`\b(?:rear|traseir\w*|tr[aá]s|back)\b` + QUARTER)],
+  ['side', /\b(?:side|lateral|lado|perfil|profile)\b/],
+  ['front', /\b(?:front|frente|dianteir\w*)\b/],
+  ['rear', /\b(?:rear|traseir\w*|tr[aá]s|back)\b/]
 ];
 
 export function guessAngle(name) {
-  return ANGLE_HINTS.find(([, pattern]) => pattern.test(name))?.[0];
+  // Underscores and dots are separators here, not word characters: "IMG_rear-left" is a rear
+  // three-quarter, and "hatchback" is one word with no angle in it.
+  const text = String(name).toLowerCase().replace(/[_.]+/g, ' ');
+  return ANGLE_HINTS.find(([, pattern]) => pattern.test(text))?.[0];
 }
 
 // Fill in an angle for every file that has none yet: first from its name, then from a
@@ -28,7 +37,10 @@ export function assignDefaultAngles(files, choices, skip = null) {
   files.forEach((file, index) => {
     if (choices.has(file) || skip?.(file)) return;
     const preference = index === 0 ? ['front34', 'side', 'rear34', 'front', 'rear'] : ['rear34', 'side', 'front', 'rear', 'front34'];
+    // Five angles for at most four photos, so this never runs dry; if it ever did, the photo stays
+    // unassigned (no panel) instead of holding an undefined angle.
     const angle = preference.find((id) => !used.has(id));
+    if (!angle) return;
     choices.set(file, angle);
     used.add(angle);
   });
@@ -42,6 +54,7 @@ export function assignDefaultAngles(files, choices, skip = null) {
 // `angle` undefined and does not take an angle away from the generated panels.
 export function buildViewPlan(files, choices, guess = true) {
   if (files.length < 1 || files.length >= FOUR_VIEW_PANELS.length) return null;
+  if (files.some((file) => !file)) return null;
   if (guess) assignDefaultAngles(files, choices);
   const used = files.map((file) => choices.get(file));
   const assigned = used.filter(Boolean);
@@ -52,10 +65,13 @@ export function buildViewPlan(files, choices, guess = true) {
   const bothThreeQuarters = assigned.includes('front34') && assigned.includes('rear34');
   const fillOrder = bothThreeQuarters ? ['front', 'rear', 'side'].map(angleById) : VIEW_ANGLES;
   const generated = fillOrder.filter(({ id }) => !assigned.includes(id)).slice(0, FOUR_VIEW_PANELS.length - files.length);
+  // An unknown angle sorts last instead of first (indexOf gives -1), so a photo still being read
+  // never takes the top-left cell from a photo that already has its angle.
+  const rank = (panel) => (VIEW_ANGLES.indexOf(panel.angle) + 1 || VIEW_ANGLES.length + 1);
   const panels = [
     ...files.map((file, index) => ({ kind: 'photo', angle: angleById(used[index]), file })),
     ...generated.map((angle) => ({ kind: 'generate', angle, file: null }))
-  ].sort((a, b) => VIEW_ANGLES.indexOf(a.angle) - VIEW_ANGLES.indexOf(b.angle));
+  ].sort((a, b) => rank(a) - rank(b));
   return { panels };
 }
 

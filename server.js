@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { readFile, stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
@@ -256,7 +258,7 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
   for (const category of catalog.categories) {
     const option = category.options.find(({ id }) => id === form.get(category.id));
     if (!option) throw new RequestError(400, `Choose a valid ${category.label.toLowerCase()}.`);
-    if (option.rear && style?.rear && option.rear !== style.rear) {
+    if (option.bodies && style && style.id !== 'auto' && !option.bodies.includes(style.id)) {
       throw new RequestError(400, `${option.label} does not fit this body style. Choose another ${category.label.toLowerCase()}.`);
     }
     // The client's product takes the category's place in the list; a catalog option would contradict it.
@@ -391,12 +393,18 @@ async function bundleReferencePhotos(photos) {
 const renderProgress = new Map();
 const progressIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function progressReporter(id) {
-  if (id === null) return () => {};
+function progressReporter(id, res) {
+  // An empty field means "no progress", the same as a missing one.
+  if (id === null || id === '') return () => {};
   if (typeof id !== 'string' || !progressIdPattern.test(id)) throw new RequestError(400, 'Invalid render progress ID.');
-  if (renderProgress.has(id)) throw new RequestError(409, 'This render request is already in progress.');
-  const job = { progress: { message: 'Preparing reference photos…' } };
+  // Only a render that is still running blocks a second one with the same id. A finished job keeps
+  // its last message readable until the timer below, so a late poll still gets "Render complete."
+  if (renderProgress.get(id)?.active) throw new RequestError(409, 'This render request is already in progress.');
+  const job = { progress: { message: 'Preparing reference photos…' }, active: true };
   renderProgress.set(id, job);
+  // The response ending, success or failure, is what makes the id reusable: no 409 for twenty
+  // minutes after a failed render that the studio retries.
+  res?.once('close', () => { job.active = false; });
   setTimeout(() => renderProgress.delete(id), 20 * 60_000).unref();
   return (progress) => { job.progress = progress; };
 }
@@ -428,9 +436,14 @@ async function requestAccess(req, res) {
 }
 
 async function requireFoundryApproval() {
-  const token = await approvedFoundryToken();
-  if (!token) throw new RequestError(403, 'This workstation needs approval for Foundry. Check access status or switch to Local.');
-  return token;
+  try {
+    return await approvedFoundryToken();
+  } catch (error) {
+    if (error.state === 'offline') {
+      throw new RequestError(503, 'The Foundry relay could not be reached. Check the connection and try again.');
+    }
+    throw new RequestError(403, 'This workstation needs approval for Foundry. Check access status or switch to Local.');
+  }
 }
 
 async function renderCar(req, res, mode) {
@@ -445,7 +458,7 @@ async function renderCar(req, res, mode) {
     if (issue) throw new RequestError(503, issue);
   }
   const form = await readForm(req);
-  const report = progressReporter(form.get('progress-id'));
+  const report = progressReporter(form.get('progress-id'), res);
   const output = form.get('output') ?? 'preview';
   if (!['preview', 'sheet'].includes(output)) throw new RequestError(400, 'Choose a preview or a studio sheet.');
   const override = lab && form.has('image-model');
@@ -530,6 +543,21 @@ async function renderCar(req, res, mode) {
     if (`image/${metadata?.format}` !== photo.type) throw new RequestError(400, 'One of the photos could not be opened. Choose it again.');
     referenceSizes.push(metadata);
   }
+  // The main photo is the one the model edits, and a phone JPEG usually carries its rotation in
+  // EXIF only. Every other path here re-encodes with the rotation applied; sending the stored
+  // pixels while asking for the displayed size gives a sideways or squashed car. Rotate once,
+  // which also drops the camera and GPS tags before the photo leaves the workstation.
+  if (referenceSizes[0]?.orientation > 1) {
+    try {
+      const bytes = Buffer.from(await photos[0].arrayBuffer());
+      const upright = await sharp(bytes).rotate().jpeg({ quality: 95 }).toBuffer();
+      const { width, height } = await sharp(upright).metadata();
+      photos[0] = new File([upright], photos[0].name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+      referenceSizes[0] = { width, height, orientation: 1 };
+    } catch {
+      throw new RequestError(400, 'Could not read the main photo. Load it again.');
+    }
+  }
 
   // Keep the first composition, the highest-priority detail photos, and the optional part image.
   // Fit every other original into a separate reference, never into another output view.
@@ -557,7 +585,13 @@ async function renderCar(req, res, mode) {
   }
   const prompt = await buildPrompt(form, output, plan ? plan.length : 1 + angles.length, plan, catalog, designs.length > 0, productList, referenceSheetIndex);
   const sourceSize = referenceSizes[0];
-  if (output === 'sheet' && !originalScene) {
+  // GPT image models answer in a few fixed sizes (3:2, 2:3, 1:1). A photo letterboxed into 16:9
+  // makes them pull the camera back to fit that frame inside 3:2, so the car comes out smaller and
+  // redrawn. They get the photo at its own aspect and a matching size; the result is framed in
+  // 16:9 afterwards like every final. Other services keep the 16:9 input.
+  // Four-view and studio-view sheets still ask for a 2×2 16:9 layout and keep the framed input.
+  const gptSingle = !local && service.family === 'gpt' && output === 'sheet' && !originalScene && !plan && !multiView;
+  if (output === 'sheet' && !originalScene && !gptSingle) {
     try {
       const source = await frameFinalPng(Buffer.from(await photos[0].arrayBuffer()));
       photos[0] = new Blob([source], { type: 'image/png' });
@@ -581,7 +615,8 @@ async function renderCar(req, res, mode) {
   } else {
     const primaryName = multiView ? 'source-layout' : 'car';
     report({ message: 'Waiting for the image service…' });
-    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality }));
+    const size = gptSingle ? gptSizeFor(referenceSizes[0]) : undefined;
+    ({ png, usage, seconds } = await renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality, size }));
   }
   report({ message: 'Preparing the finished image…' });
   let nativeSize;
@@ -646,7 +681,16 @@ async function photosForSharedGpt(photos) {
   return ready;
 }
 
-async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality = imageQuality }) {
+// The GPT output size closest to the first image's shape, so the model keeps its framing.
+function gptSizeFor({ width, height, orientation } = {}) {
+  if (!width || !height) return 'auto';
+  const ratio = (orientation ?? 1) >= 5 ? height / width : width / height;
+  if (ratio >= 1.2) return '1536x1024';
+  if (ratio <= 1 / 1.2) return '1024x1536';
+  return '1024x1024';
+}
+
+async function renderInCloud({ service, prompt, photos, model, primaryName, designs, products, detailFile, quality = imageQuality, size = 'auto' }) {
   let edit;
   if (service.family === 'flux') {
     edit = await fluxEditBody(model, prompt, photos);
@@ -663,7 +707,7 @@ async function renderInCloud({ service, prompt, photos, model, primaryName, desi
     });
     if (service.family === 'gpt') {
       edit.set('n', '1');
-      edit.set('size', 'auto');
+      edit.set('size', size);
       edit.set('quality', quality);
       edit.set('output_format', 'png');
     }
@@ -857,9 +901,19 @@ async function convertPhoto(req, res) {
   res.end(jpeg);
 }
 
+// Static assets are text or images that change only when the file is edited: they are cached by
+// ETag and compressed in flight. A render here can spend credit, so the page refuses to be framed.
+const compress = promisify(gzip);
+const TEXT_TYPES = /^(text\/|application\/javascript|image\/svg\+xml)/;
+const assetCache = new Map();
+
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  // A framed copy of the studio is same-origin, so the Origin check cannot catch a clickjacked
+  // Render or access request. Refuse framing outright.
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
   try {
     const portSuffix = server.address().port === 80 ? '' : `:${server.address().port}`;
     const allowedHosts = [`127.0.0.1${portSuffix}`, `localhost${portSuffix}`];
@@ -952,19 +1006,62 @@ const server = createServer(async (req, res) => {
     const asset = assetFor(pathname);
     if (req.method !== 'GET' || !asset) throw new RequestError(404, 'Not found.');
     const [file, type] = asset;
-    let body;
+    const path = new URL(`./public/${file}`, import.meta.url);
+    let info;
     try {
-      body = await readFile(new URL(`./public/${file}`, import.meta.url));
+      info = await stat(path);
     } catch {
       throw new RequestError(404, 'Not found.');
     }
-    res.writeHead(200, { 'Content-Type': type });
+    const etag = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+    res.setHeader('Cache-Control', file === 'index.html' ? 'no-cache' : 'public, max-age=3600');
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', info.mtime.toUTCString());
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304);
+      res.end();
+      return;
+    }
+    let entry = assetCache.get(file);
+    if (!entry || entry.etag !== etag) {
+      const raw = await readFile(path);
+      entry = { etag, raw, gz: TEXT_TYPES.test(type) && raw.length > 1024 ? await compress(raw) : null };
+      assetCache.set(file, entry);
+    }
+    const gz = entry.gz && String(req.headers['accept-encoding'] || '').includes('gzip') ? entry.gz : null;
+    const body = gz ?? entry.raw;
+    if (gz) res.setHeader('Content-Encoding', 'gzip');
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length });
     res.end(body);
   } catch (error) {
     // Expected failures carry their own message; anything else is a bug worth a log line.
     if (!(error instanceof RequestError)) console.error(`${req.method} ${req.url} failed:`, error);
+    // A response already started cannot carry a JSON error: end the socket instead of throwing
+    // ERR_HTTP_HEADERS_SENT, which would take the whole process down.
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
     sendJson(res, error.status || 500, { error: error instanceof RequestError ? error.message : 'Unexpected studio error.' });
   }
+});
+
+// A malformed request never reaches the handler: answer it in the same JSON shape and with the
+// same headers instead of Node's bare response.
+server.on('clientError', (error, socket) => {
+  if (!socket.writable) return;
+  socket.end('HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nX-Content-Type-Options: nosniff\r\n'
+    + 'Connection: close\r\n\r\n{"error":"Malformed request."}');
+});
+
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    console.error(`Port ${port} is already in use. Stop the other studio (or set PORT) and start again.`);
+    process.exit(1);
+  }
+  console.error('The studio server stopped:', error.message);
+  process.exit(1);
 });
 
 server.listen(port, '127.0.0.1', () => {

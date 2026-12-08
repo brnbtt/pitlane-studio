@@ -428,8 +428,15 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     throw new VehicleError(502, 'The decision model returned no answer.');
   }
   onDecision?.(result, performance.now() - started);
-  // Photo angles are a bonus: a model that skips them still identifies the car.
-  if ((service.azure || service.protocol === 'ollama') && Object.keys(questions).some((name) => !name.startsWith('angle_') && answers[name]?.type !== questions[name].type)) {
+  // Photo angles are a bonus: a model that skips them still identifies the car. Every other answer
+  // is required, in every protocol: a missing one would otherwise read as "no car in the photo".
+  // The value is checked, not the `type` field, so a provider that renames its envelope still passes.
+  const unanswered = Object.entries(questions).some(([name, question]) => {
+    if (name.startsWith('angle_')) return false;
+    const answer = answers[name];
+    return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
+  });
+  if (unanswered) {
     throw new VehicleError(422, 'The decision model did not answer all questions. Try a clearer photo or another model.');
   }
   return answers;
@@ -442,7 +449,7 @@ const round = (value) => Math.round(value * 100) / 100;
 // questions per call, which the car questions already use. A failed angle call only loses the
 // angles, never the car. Five choices make a 0.35 top pick worth applying, and the studio can still
 // correct it by hand.
-const MIN_ANGLE = 0.3;
+const MIN_ANGLE = 0.35;
 
 // The catalog prompts describe the angle to draw; classification needs what the photo looks like.
 // A real street photo of a car almost side-on with a sliver of headlight must read as side, not
@@ -492,6 +499,12 @@ function readAngles(answers, angles, count) {
 // Two photos of the same model can be different units, angles or colors. The question asks about
 // the model, never the physical car, or a legitimate front and rear of one up! reads as a mismatch.
 const SAME_MODEL_QUESTION = 'Do all the photos in `photos` show the same car model (same make, model and generation), even if they are different units or photographed from different angles? Ignore color, trim and condition.';
+
+// One photo is the same car as itself; with several, an answer the model did not give is null.
+function sameModelOf(answers) {
+  const score = answers?.same_model?.noul;
+  return Number.isFinite(Number(score)) ? round(Number(score)) : null;
+}
 
 // The runner-up answers help the studio notice an ambiguous photo. Tiny probabilities are noise.
 function alternatives(answer, options) {
@@ -563,7 +576,9 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
       { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } },
       jpegs
     );
-    return { sameModel: round(Number(answer?.same_model?.noul) || 0), angles: await readPhotoAngles(request, viewAngles, jpegs) };
+    // A missing answer is "unknown", never "different cars": the studio blocks the render on a low
+    // score, and a model that skipped the question must not look like a mismatch.
+    return { sameModel: sameModelOf(answer), angles: await readPhotoAngles(request, viewAngles, jpegs) };
   }
 
   const makes = offlineCatalog ? [...offlineCatalog.values()] : await catalogMakes();
@@ -576,24 +591,32 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
     makeOptions.set(key, make);
   }
   makeCriteria.other = 'A manufacturer that is not in this list.';
+  // The relay takes at most 256 criteria; the catalog is far smaller, but a broken catalog should
+  // fail with advice, not with a request the model declines.
+  if (Object.keys(makeCriteria).length > MAX_OPTIONS) {
+    throw new VehicleError(422, 'The catalog has too many makes to choose from. Type the make and model instead.');
+  }
   const bodyCriteria = {};
   for (const style of bodyStyles) {
     if (style.prompt && !style.hidden) bodyCriteria[style.id] = style.prompt;
   }
+  // Without this, a wagon or an MPV is forced into the closest listed body and the spoiler and
+  // rear-part wording follow the wrong rear.
+  bodyCriteria.other = 'None of these, or the body style is not clear in the photos.';
 
   const firstQuestions = {
     clear_car: {
       type: 'noul',
-      instructions: 'Is one whole car clearly visible in `photos[0]`, large enough to recognize its make and model?'
+      instructions: 'Do the photos in `photos` show one whole car clearly enough to recognize its make and model? Judge the clearest photo and ignore detail shots.'
     },
     make: {
       type: 'choice',
-      instructions: 'Which manufacturer built the car shown in `photos[0]`?',
+      instructions: 'Which manufacturer built the car shown in `photos`? Use the photo that shows the whole car best.',
       criteria: makeCriteria
     },
     body: {
       type: 'choice',
-      instructions: 'Which body style does the car in `photos[0]` have?',
+      instructions: 'Which body style does the car in `photos` have? Use the photo that shows the roofline and the rear best; answer other when it is not clear.',
       criteria: bodyCriteria
     }
   };
@@ -601,7 +624,7 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
     firstQuestions.same_model = { type: 'noul', instructions: SAME_MODEL_QUESTION };
   }
   const first = await decide(request, (references) => ({ market: 'Brazil', photos: references }), firstQuestions, jpegs);
-  const sameModel = jpegs.length > 1 ? round(Number(first?.same_model?.noul) || 0) : 1;
+  const sameModel = jpegs.length > 1 ? sameModelOf(first) : 1;
 
   const carScore = Number(first?.clear_car?.noul);
   if (!(carScore >= MIN_CAR)) {
@@ -629,7 +652,7 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
   const second = await decide(request, (references) => ({ market: 'Brazil', make: make.name, preview: references[0] }), {
     model: {
       type: 'choice',
-      instructions: `Which ${make.name} model family is the car shown in \`preview\`? Match its body shape, size and number of doors. Ignore the color, the trim and the engine of the photographed car.`,
+      instructions: `Which ${make.name} model family is the car shown in \`preview\`? The body style has already been read from the photos: use it to tell family variants apart (a hatchback is not the sedan version of the same name). Ignore the color, the trim and the engine of the photographed car.`,
       criteria: modelCriteria
     }
   }, [jpegs[0]]);
@@ -647,7 +670,9 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
     body,
     bodyConfidence: round(bodyConfidence),
     confidence: round(family ? modelConfidence : makeConfidence),
-    alternatives: family ? alternatives(second?.model, modelOptions) : alternatives(first?.make, makeOptions),
+    // The make options carry a catalog record; the studio wants the name it can show and pick.
+    alternatives: family ? alternatives(second?.model, modelOptions)
+      : alternatives(first?.make, new Map([...makeOptions].map(([key, option]) => [key, option.name]))),
     options: families,
     sameModel,
     angles,

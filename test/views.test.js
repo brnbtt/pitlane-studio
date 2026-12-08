@@ -6,19 +6,28 @@ import { assignDefaultAngles, buildViewPlan, finalModes, guessAngle, layoutCells
 const photo = (name) => ({ name });
 
 test('an angle is guessed from the file name, in Portuguese or English', () => {
-  assert.equal(guessAngle('traseira.jpg'), 'rear34');
+  // A quarter view needs the quarter said out loud; a bare name is the straight view it names.
   assert.equal(guessAngle('IMG_rear-left.png'), 'rear34');
-  assert.equal(guessAngle('foto trás.jpg'), 'rear34');
-  assert.equal(guessAngle('frente.jpg'), 'front34');
+  assert.equal(guessAngle('traseira 3-4.jpg'), 'rear34');
+  assert.equal(guessAngle('frente-esquerda.jpg'), 'front34');
+  assert.equal(guessAngle('traseira.jpg'), 'rear');
+  assert.equal(guessAngle('foto trás.jpg'), 'rear');
+  assert.equal(guessAngle('frente.jpg'), 'front');
   assert.equal(guessAngle('lateral direita.webp'), 'side');
   assert.equal(guessAngle('IMG_4031.jpg'), undefined);
+  // Words that merely contain a hint are not a hint: a hatchback shot from the side is not a rear.
+  assert.equal(guessAngle('hatchback-side.jpg'), 'side');
+  assert.equal(guessAngle('background.png'), undefined);
+  assert.equal(guessAngle('inside.jpg'), undefined);
 });
 
 test('default angles follow the names first and never repeat', () => {
   const files = [photo('IMG_1.jpg'), photo('traseira.jpg'), photo('IMG_2.jpg')];
   const choices = new Map();
   assignDefaultAngles(files, choices);
-  assert.deepEqual(files.map((file) => choices.get(file)), ['front34', 'rear34', 'side']);
+  // The name is read literally ("traseira" is the straight rear), then the remaining files take
+  // the first unused angle, so no angle is used twice.
+  assert.deepEqual(files.map((file) => choices.get(file)), ['front34', 'rear', 'rear34']);
   // A choice the studio already made is kept.
   const kept = new Map([[files[0], 'side']]);
   assignDefaultAngles(files, kept);
@@ -27,8 +36,8 @@ test('default angles follow the names first and never repeat', () => {
 });
 
 test('with both three-quarter views photographed, the model draws the straight front and rear', () => {
-  const rear = photo('traseira.jpg');
-  const front = photo('frente.jpg');
+  const rear = photo('traseira-34.jpg');
+  const front = photo('frente-34.jpg');
   const plan = buildViewPlan([rear, front], new Map());
   assert.deepEqual(plan.panels.map(({ kind, angle }) => `${kind}:${angle.id}`), ['photo:front34', 'photo:rear34', 'generate:front', 'generate:rear']);
   assert.equal(plan.panels.find(({ angle }) => angle.id === 'rear34').file, rear);
