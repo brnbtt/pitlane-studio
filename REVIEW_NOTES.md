@@ -1,0 +1,143 @@
+# Review notes — 2026-12-08
+
+Record of the code review done on this date: what was fixed, and what was deliberately left
+alone. Committed in small steps; nothing pushed.
+
+## Fixed
+
+### Recognition (`vehicle.js`)
+
+- A missing `same_model` answer is `null` (unknown), not `0`. It used to read as "different cars"
+  and block every render behind "Different car models in the photos".
+- Answers are validated by value, in every protocol. Only Azure was validated before, so a model
+  that skipped `clear_car` produced "could not see a whole car" instead of naming the real problem.
+  `same_model` and the angles are exempt: a missing answer there is unknown, not a failure.
+- The runner-up make reached the studio as a catalog record, so the client dropped every one of
+  them (`typeof label !== 'string'`). It is a plain name now.
+- The body question accepts `other` and the car questions read the whole photo set, judged on its
+  clearest photo, instead of `photos[0]` alone.
+- The make list is capped like the model list, with advice instead of a request the model declines.
+- `MIN_ANGLE` is 0.35, as its own comment claimed; 0.3 applied a top pick with no margin.
+
+### Angles (`public/views.js`)
+
+- A file name is read literally: `frente.jpg` is the straight front, `frente-34.jpg` the
+  three-quarter. Words are matched whole, so `hatchback-side.jpg` is a side view (it read as rear)
+  and `background.png` is nothing.
+- A null entry returns no plan, an exhausted preference list leaves the photo unassigned instead of
+  writing `undefined`, and an unknown angle sorts last instead of taking the top-left cell.
+
+### Server (`server.js`, `foundry-access.js`)
+
+- The main photo is rotated once before it is sent. A phone JPEG keeps its rotation in EXIF, and
+  every other path re-encoded it; the model was told the displayed size while receiving the stored
+  pixels. This also strips camera and GPS tags.
+- The Foundry relay being unreachable is a 503, not "this workstation needs approval": the old
+  answer sent the user to request access again for a network problem.
+- Static files are compressed and cached by ETag (304 on reload), which takes ~340 KB of text to
+  ~77 KB on first load and to zero on reload.
+- `X-Frame-Options: DENY` and `frame-ancestors 'none'`: the studio can spend credit, and a framed
+  copy is same-origin, so the Origin check could not catch a clickjacked click.
+- An empty `progress-id` is "no progress"; a finished render no longer answers 409 for 20 minutes;
+  a render that ends releases its id.
+- `EADDRINUSE` prints one line instead of a stack trace, `clientError` answers in the JSON shape,
+  and a failure after the headers are sent ends the socket instead of taking the process down.
+
+### Customize panel (`public/app.js`)
+
+- Undo, redo and "Apply build" run the body-style filter again before recording, so a restored
+  Ducktail on an SUV falls back to Original (it used to stay selected but hidden, and the render
+  was refused). Resetting a spoiler also clears the Gloss black checkbox.
+- A build with a client product stores `value#part:name:size:time`; the history log now says
+  "Your product photo" instead of dropping the line and claiming a stock build, and Apply build
+  strips the suffix, forces the category to Original and reports a partial apply.
+- Only the exhaust is gated on a rear view (`rearFaceOnly`). The diffuser was showing "Needs a
+  rear photo" although the server asks for it from a front three-quarter view.
+- An exhaust-only build with no view of the rear face disables the buttons and says why, instead of
+  being refused by the server.
+- The preview and the final remember the photo set, the layout and the angle of each photo, so
+  adding a photo or changing an angle marks the render as made from other photos / an earlier
+  layout. The state line uses that instead of comparing the build alone.
+- Download follows the screen: while "Previous preview" is shown, it downloads that image; Compare
+  names the left side "Source sheet" when it is the composed sheet.
+- A detection no longer overwrites a make/model typed while it runs (left for a later change: it
+  still writes the field, see the doubts below).
+
+### History (`public/render-history.js`)
+
+- The log is pruned to the newest 40 renders; a full store drops the oldest and retries once
+  instead of refusing every render from then on.
+- A record without a cost or time reads "Cost unavailable" instead of `Est. $undefined USD`;
+  a record without an image still lists.
+- GPT quality is labelled "quality", not "effort".
+- Clearing takes two presses inside the same 2 s window the label uses; before, a press between
+  2.0 s and 2.5 s deleted everything while the button read "Clear history".
+- Saving no longer holds the render on screen: a stalled database cannot leave the studio stuck.
+
+### Art (`public/vehicle-art.js`, `public/studio.css`, `public/index.html`)
+
+- The ride-height diagram used a scale about 5x the drawing's: `track` and `slammed` drew the
+  clearance bar below the road and cut the body at the frame edge. The scale now ends with the sill
+  just above the road, and the frame grows for a lowered body.
+- The dark-theme lift applies to the raster only; filtering the whole diagram turned its blue
+  clearance marks cyan.
+- Contrast in the light theme: warning text 3.9:1 → 5.3:1, focus ring 2.8:1 → 5.1:1, state dot
+  2.0:1 → 4.7:1, swatch ring ~1.1:1 → 3.0:1.
+- The collapsed rail button no longer covers "Previous preview"; the view pills scroll instead of
+  being cut on a narrow window.
+
+### Prompt (`IMAGE_PROMPT.md`)
+
+- A tire or rim change no longer forbids itself: `size.original` and `diameter.original` each pin
+  the other dimension, so a rim-only or tire-only build was both asked for and refused. Each row
+  is now authoritative for its own dimension.
+- Widebody asked for wider wheels while the shared rules forbid any wheel wider than photographed.
+- The GT wing no longer calls itself optional in a straight front view, which contradicted
+  "every change is required".
+- Four views no longer require both "no crop" and "a tenth free on each side": a tightly framed
+  photo could only satisfy one, and the model resolved it by shrinking the car.
+- `Shared` pins the track and the arch gap, with the exceptions a numbered change now sets.
+- `spoiler.black` no longer repaints the roof when another change paints it black.
+
+### Dev page (`public/local-tools.js`)
+
+- The Sample concept pill holds its lock until the studio has taken the photo, so a double click
+  cannot send a second paid recognition call. It also exposes `aria-label` and `aria-busy`.
+
+## Not changed, and why
+
+- **`PITLANE_SHARED_FINAL` in this workstation's `.env` points at `MAI-Image-2.7-Flash`, the
+  preview model.** Finals therefore run at preview quality while the UI calls them finals. This is
+  a cost/quality decision, so it is left as it is: remove the override (or set the non-Flash model)
+  to make "Generate final" use the final tier.
+- **`Corolla` and `Corolla Cross`, `Onix` and `Onix Plus` stay in one family.** Splitting them by a
+  body word also splits `Up! Cross` and `Astra 500 Sedan`, which the catalog and its tests treat as
+  trims. Which variants deserve their own family is a product decision.
+- **The prompt is still long and repetitive** (the exhaust rule ships four times; `livery.roof` is
+  417 words). Cutting it is a rewrite of the file with ~150 prose assertions to update; it deserves
+  its own change.
+- **The render history stores full PNGs without thumbnails.** Fixing it needs a second object store
+  and a migration; the pruning above keeps it bounded in the meantime.
+- **`public/dev.html` and `public/local-tools.js` are tracked** although `.git/info/exclude` says
+  "never commit". That is a policy choice: ship them as dev tools, or `git rm --cached` and ignore.
+- **Local git/ops:** the `fork` remote returns 404, a stale worktree sits in `%TEMP%`, there is no
+  `.gitattributes`, and `foundry-relay`'s tests are not part of `npm test`. None of it is code in
+  this repository.
+- **Relay (`foundry-relay/`):** quota is reserved before the input is validated, the per-call
+  timeout budget can exceed the function timeout, and the pairing request is anonymous with a
+  global budget. The relay is a separate deployment with its own limits; changing it here would
+  need a redeploy.
+- **A detection still writes the make/model field** even if it was edited while the read ran. The
+  field is guarded against a changed photo and a started render, not against typing.
+
+## Verification
+
+- `npm test`: 56 tests, 0 failures (was 53; three tests added for the decisions above).
+- Headless Edge: the design bay loads and draws; the ride-height diagram shows five distinct
+  heights with the wheels on the road and nothing clipped.
+- HTTP: `/` answers 200 with `content-security-policy: frame-ancestors 'none'` and
+  `x-frame-options: DENY`; `app.js` answers `content-encoding: gzip` and 304 to a matching
+  `If-None-Match`.
+- Not verified in a browser this session (the browse extension was disconnected): the Customize
+  interactions above (undo, Apply build, exhaust gate) are covered by reading and by `node --check`
+  only, not by a click-through.
