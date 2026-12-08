@@ -187,6 +187,7 @@ async function addModelLab() {
     <strong class="micro" style="letter-spacing:.05em">Model lab</strong>
     <label class="micro" for="lab-model-final">Final render model</label>
     <select id="lab-model-final" aria-label="Final render model" style="width:100%;min-width:0"></select>
+    <label class="micro" for="lab-quality-final">Final quality</label>
     <select id="lab-quality-final" aria-label="Final GPT quality" style="width:100%;min-width:0"></select>
     <label class="micro" for="lab-model-preview">Preview model</label>
     <select id="lab-model-preview" aria-label="Preview model" style="width:100%;min-width:0"></select>
@@ -195,6 +196,9 @@ async function addModelLab() {
     <p class="help" id="lab-summary" aria-live="polite" hidden
        style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>`;
   document.body.append(lab);
+  // A select must never wrap its own option text: the chosen value stays on one line and is
+  // ellipsized, even where the platform renders the new customisable select.
+  for (const select of lab.querySelectorAll('select')) select.style.whiteSpace = 'nowrap';
   const toggle = byId('dev-models');
   const closeLab = () => {
     lab.hidden = true;
@@ -221,13 +225,17 @@ async function addModelLab() {
   const node = (id) => lab.querySelector(`#${id}`);
   // Two pickers, because the studio renders twice with different jobs: the final is the deliverable
   // and the preview is the fast sketch. Each starts on the studio default for its own button.
+  // Short labels: the picker's own label already says whether it is the final or the preview, so
+  // the option carries only the model and its price, and the full cost note moves to the tooltip.
+  // A long option would otherwise wrap inside the control.
   const fillModels = (select, fallback, which) => {
     const option = new Option(`Default · ${fallback}`, '');
     option.title = `Studio default for the ${which.toLowerCase()}: ${fallback}`;
     select.add(option);
     for (const model of config.models) {
-      const isDefault = model.id === fallback ? ` · default ${which.toLowerCase()}` : '';
-      const choice = new Option(`${model.id} · ${imagePrice(model)}${isDefault}${model.available ? '' : ' · unavailable'}`, model.id);
+      const note = imagePrice(model);
+      const choice = new Option(`${model.id} · ${note.split(' · ')[0]}${model.available ? '' : ' · unavailable'}`, model.id);
+      choice.title = `${model.id} · ${note}`;
       choice.disabled = !model.available;
       choice.dataset.family = model.family;
       select.add(choice);
@@ -241,9 +249,13 @@ async function addModelLab() {
   // FLUX have no such setting. Each button has its own, so the final's effort sits under the final
   // model instead of under the preview.
   const fillQuality = (select, which) => {
-    select.add(new Option(`${which} quality · studio default (${config.imageQuality})`, ''));
+    const fallback = new Option(`Default · ${config.imageQuality}`, '');
+    fallback.title = `Studio default (${config.imageQuality})`;
+    select.add(fallback);
     for (const [value, note] of [['low', 'fastest, cheapest'], ['medium', 'more detail'], ['high', 'most detail, highest cost']]) {
-      select.add(new Option(`${which} quality · ${value} · ${note}`, value));
+      const option = new Option(value, value);
+      option.title = `${which} quality · ${value} · ${note}`;
+      select.add(option);
     }
   };
   const finalQuality = node('lab-quality-final');
