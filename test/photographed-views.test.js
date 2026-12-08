@@ -1061,3 +1061,25 @@ test('preview keeps the source framing and provider output dimensions', async ()
   const { width, height } = await sharp(result).metadata();
   assert.deepEqual([width, height], [1, 2]);
 });
+
+test('the render check names the defects and the fix wording follows them', async () => {
+  const form = new FormData();
+  form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'render.png');
+  form.set('build', 'Body color Rosso, Rear spoiler Wing');
+  // The check makes its own decision call: take that IPC message, or it answers for the next render.
+  const checked = once(server, 'message');
+  const response = await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form });
+  await checked;
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).issues, ['plate'], 'only the defect the model is sure about is reported');
+  // The corrections travel as their own block, after the build and before the closing checks.
+  const { edit } = await captureRender([['photo', 'red']], 'preview', [], { paint: 'blue', fixes: 'plate,wheels' });
+  assert.ok(edit.prompt.includes('This render corrects defects the studio found in the previous one'));
+  assert.ok(edit.prompt.includes('Remove every plate, plate lettering and plate holder'));
+  assert.ok(edit.prompt.includes('Restore the wheel and tire size the build asks for'));
+  assert.equal([...edit.prompt.matchAll(/This render corrects defects the studio/g)].length, 1, 'the block appears once');
+  assert.ok(edit.prompt.indexOf('This render corrects defects') < edit.prompt.indexOf('Before finishing'), 'corrections come before the checklist');
+  // A build with no fixes carries no corrections block at all.
+  const plain = (await captureRender([['photo', 'red']], 'preview', [], { paint: 'blue' })).edit.prompt;
+  assert.ok(!plain.includes('This render corrects defects'));
+});

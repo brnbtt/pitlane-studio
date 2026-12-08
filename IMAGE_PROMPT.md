@@ -252,6 +252,26 @@ The last image is a flat drawing of this exact wheel design. Copy its spoke coun
 
 every plate the photographs show is the black Pitlane plate reading PITLANE, on the same bumper, at the same size and angle, and no plate appears on an end where the photographs show none
 
+## Corrections
+
+This render corrects defects the studio found in the previous one. Every other rule above still applies, and the build itself is unchanged: fix these, and change nothing beyond them.
+
+### fix.plate
+
+Remove every plate, plate lettering and plate holder the build did not ask for. Where the build keeps the photographed plates, leave each bumper exactly as it looks in the photograph.
+
+### fix.wheels
+
+Restore the wheel and tire size the build asks for: the photographed rim diameter, tire diameter and sidewall height, unless a size change was requested, in which case use exactly the requested numbers. The wheel never looks larger or lower-profile than that.
+
+### fix.frame
+
+Keep the car at the size, position and crop it has in the first image, exactly as photographed: do not pull the camera back, shrink the car or recenter it to fill the frame.
+
+### fix.body
+
+Compare every requested change with the build again: only the listed parts may differ from the photograph, each one in its own place and with the requested option, and every photographed detail the build does not change stays as it is.
+
 ### plates.check.none
 
 no plate appears on either bumper, and no lettering, bracket or plate holder was painted on them

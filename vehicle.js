@@ -579,6 +579,28 @@ export const KIT_PART_CRITERIA = {
 // Below this the studio leaves the photo waiting for a part instead of guessing.
 const MIN_PART = 0.5;
 
+// The render check: a vision question set that looks for the defects a generative edit actually
+// makes, judged against the build the studio asked for. Four predicates, one call.
+const VERIFY_QUESTIONS = {
+  plate: 'Does this image show a license plate, plate lettering or a plate holder that the build did not ask for?',
+  wheels: 'Do the wheels or tires look bigger, with a larger rim or a lower sidewall, than the build asks for?',
+  frame: 'Is the car smaller, farther away, moved or cropped differently than in the first image?',
+  body: 'Is a requested change missing, or is a part or a photographed detail wrong, compared with the build?'
+};
+const MIN_DEFECT = 0.6;
+export async function verifyRender({ file, build, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
+  if (!service) throw new VehicleError(503, 'Configure a decision model in .env and restart to check a render.');
+  const jpeg = await decisionJpeg(file);
+  const request = { service, headers: await decisionHeaders(service), onDecision };
+  // The relay's single-image shape carries the build as the `make` text, so one image and a short
+  // description travel together.
+  const state = (references) => ({ market: 'Brazil', preview: references[0], make: (String(build ?? '').trim() || 'the build in the studio').slice(0, 160) });
+  const answers = await decide(request, state, Object.fromEntries(Object.entries(VERIFY_QUESTIONS)
+    .map(([name, instructions]) => [name, { type: 'noul', instructions }])), [jpeg]);
+  const issues = Object.keys(VERIFY_QUESTIONS).filter((name) => Number(answers?.[name]?.noul) >= MIN_DEFECT);
+  return { issues };
+}
+
 export async function identifyPart({ file, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
   if (!service) throw new VehicleError(503, 'Configure a decision model in .env and restart to identify the part from a photo.');
   const jpeg = await decisionJpeg(file);

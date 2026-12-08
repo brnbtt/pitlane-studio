@@ -819,6 +819,10 @@ function updateControls(message) {
   for (const button of engineButtons) button.disabled = Boolean(rendering) || detectingVehicle;
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
   byId('keep-photos').hidden = !photosMismatch;
+  // The check needs a render on screen and a decision model that can read it.
+  const hasRender = resultUrls.has('preview') || resultUrls.has('sheet');
+  byId('check-render').hidden = !hasRender || !engine.recognition || Boolean(rendering);
+  if (!fixesFromCheck.length) byId('check-render-label').textContent = 'Check';
   const anglesKnown = !anglesPending() && !anglesUnread();
   // The layout is only sent by a final that is not in original-scene mode: the preview and that
   // final decide rear visibility from the photos alone, so the plan must not gate them.
@@ -2304,6 +2308,63 @@ function trackRenderProgress(id, local) {
   };
 }
 
+// The render check. The decision model compares the image on screen with the build and names the
+// defects; a second press re-renders with those corrections, and nothing else, as the change.
+let fixesFromCheck = [];
+const checkButton = byId('check-render');
+const checkLabel = byId('check-render-label');
+const checkBlob = async () => {
+  const view = compareTarget;
+  const url = resultUrls.get(view);
+  if (!url) return null;
+  const response = await fetch(url);
+  return response.ok ? response.blob() : null;
+};
+// A short, plain description of the build: the relay caps this text at 160 characters.
+const buildText = () => {
+  const changed = Object.entries(currentParts())
+    .filter(([, value]) => value !== 'original')
+    .map(([id, value]) => {
+      const category = categories.find((entry) => entry.id === id);
+      const option = category?.options.find((choice) => value.startsWith(choice.id));
+      return `${category?.label ?? id} ${option?.label ?? value.replace(/#.*$/, '')}`;
+    });
+  return (changed.length ? changed.join(', ') : 'stock car, no parts changed').slice(0, 160);
+};
+checkButton.addEventListener('click', async () => {
+  if (rendering) return;
+  if (fixesFromCheck.length) {
+    // Already checked: this press applies the corrections, as a normal render.
+    renderButton.click();
+    return;
+  }
+  const blob = await checkBlob();
+  if (!blob) return;
+  const request = new FormData();
+  request.append('photo', new File([blob], 'render.png', { type: blob.type }));
+  request.set('build', buildText());
+  checkButton.disabled = true;
+  byId('render-help').textContent = 'Checking the render against the build…';
+  try {
+    const response = await fetch('/api/verify-render', { method: 'POST', body: request });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw new Error(result?.error || 'The check could not run.');
+    const names = { plate: 'plate', wheels: 'wheel size', frame: 'framing', body: 'parts' };
+    if (!result.issues.length) {
+      byId('render-help').textContent = 'Check: nothing wrong found.';
+    } else {
+      fixesFromCheck = result.issues;
+      checkLabel.textContent = 'Fix';
+      checkButton.title = `Re-render fixing: ${result.issues.map((id) => names[id] ?? id).join(', ')}`;
+      byId('render-help').textContent = `Check found ${result.issues.map((id) => names[id] ?? id).join(', ')}. Press Fix to render again with those corrections.`;
+    }
+  } catch (error) {
+    byId('render-help').textContent = error.message;
+  } finally {
+    checkButton.disabled = false;
+  }
+});
+
 build.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (renderButton.disabled) return;
@@ -2327,6 +2388,9 @@ build.addEventListener('submit', async (event) => {
     if (value) request.set(field, value);
   }
   request.set('vehicle', vehicleName.value);
+  // A re-render after the check carries the defects it found; they are used once.
+  if (fixesFromCheck.length) request.set('fixes', fixesFromCheck.join(','));
+  fixesFromCheck = [];
   const signature = buildSignature();
   const parts = currentParts();
   const madeFrom = { url: sourceUrl, key: photoKey(output) };

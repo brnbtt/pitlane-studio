@@ -10,8 +10,8 @@ import decodeHeic from 'heic-decode';
 import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
 import { layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
-import { decisionLabCatalog, decisionListCost, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
-import { catalogMakeModels, catalogMakeNames, identifyPart, identifyVehicle } from './vehicle.js';
+import { decisionLabCatalog, decisionListCost, decisionService, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
+import { catalogMakeModels, catalogMakeNames, identifyPart, identifyVehicle, verifyRender } from './vehicle.js';
 import { beginLocalSetup, localDecisionService, localStatus, renderLocally, withLocalDevice } from './local-ai.js';
 import { localImageModels, localVisionModel } from './local-runtime.js';
 import { estimateImageCost, fluxEditBody, modelLabCatalog, modelLabEnabled, modelLabService, sharedImageModel } from './image-model-lab.js';
@@ -431,8 +431,11 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     dark: 'The photographed windows carry dark film that hides the seats; it stays exactly that dark.'
   };
   const photographed = [roofNotes[form.get('roof')], tintNotes[form.get('tint-seen')]].filter(Boolean);
+  // A re-render after the check carries the defects to fix, one numbered line each.
+  const fixes = String(form.get('fixes') ?? '').split(',').map((id) => id.trim()).filter((id) => sections.has(`fix.${id}`));
+  const corrections = fixes.length ? [text('Corrections'), ...fixes.map((id) => text(`fix.${id}`))] : [];
   return [text('Build summary'), text('Shared'), ...photographed, text(original ? 'Original scene' : 'Studio'), text(layout), ...detailSheet,
-    ...required, ...rearOnly, text('Build check'), text('Checklist')].join('\n\n');
+    ...required, ...rearOnly, ...corrections, text('Build check'), text('Checklist')].join('\n\n');
 }
 
 async function frameFinalPng(bytes) {
@@ -923,6 +926,49 @@ async function recognizeVehicle(req, res, mode) {
 // Part classification for "Use my product": one product photo in, the body kit part it shows out
 // (or null). Same approval and relay path as vehicle recognition; the studio only uses the answer
 // to preselect a part, so the studio can always choose it by hand.
+// The render check: the same decision service that reads the photos looks at the rendered image and
+// names the defects a generative edit makes. One call, four predicates, no image generation.
+async function checkRender(req, res, mode) {
+  const lab = mode === 'lab';
+  const local = mode === 'local';
+  const shared = !local && (lab ? sharedLabRecognition : sharedRecognition);
+  let relayKey;
+  if (shared) relayKey = await requireFoundryApproval();
+  else if (!local && !(lab ? labDecisionConfigured : vehicleRecognitionConfigured)) {
+    throw new RequestError(503, 'Configure a decision model in .env and restart to check a render.');
+  }
+  const form = await readForm(req, MAX_PHOTO_BYTES + 64 * 1024, 'The render image exceeds 8 MB.', 'Send the rendered image.');
+  const photo = form.get('photo');
+  if (!(photo instanceof File) || !PHOTO_TYPES.includes(photo.type) || !photo.size) {
+    throw new RequestError(400, 'Send the rendered JPEG, PNG or WebP image.');
+  }
+  let service;
+  if (local) service = localDecisionService();
+  else if (shared) {
+    service = { relay: true, key: relayKey, protocol: sharedDecision === 'gpt-6-luna' ? 'microsoft' : 'luna',
+      deployment: sharedDecision, url: `${foundryRelay}/api/decision` };
+  } else {
+    const model = lab && form.has('decision-model') ? form.get('decision-model') : vehicleRecognitionModel;
+    service = lab ? decisionService(model) : decisionService(vehicleRecognitionModel);
+  }
+  if (!service) throw new RequestError(503, 'Configure a decision model in .env and restart to check a render.');
+  const stats = { model: service.deployment ?? vehicleRecognitionModel, calls: 0, milliseconds: 0, cost: 0 };
+  const onDecision = lab ? (response, milliseconds) => {
+    const cost = decisionListCost(stats.model, response);
+    stats.calls += 1;
+    stats.milliseconds += milliseconds;
+    stats.cost = stats.cost === null || cost === null ? null : stats.cost + cost;
+  } : undefined;
+  let result;
+  try {
+    result = await verifyRender({ file: photo, build: form.get('build') ?? '', service, onDecision });
+  } catch (error) {
+    if (error.status) throw new RequestError(error.status, error.message);
+    throw new RequestError(502, 'The decision model could not check this render.');
+  }
+  sendJson(res, 200, { ...result, decisionLab: lab ? stats : undefined });
+}
+
 async function recognizePart(req, res, mode) {
   const lab = mode === 'lab';
   const shared = lab ? sharedLabRecognition : sharedRecognition;
@@ -1073,6 +1119,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && (pathname === '/api/identify-part' || (devModelsEnabled && pathname === '/api/dev/identify-part'))) {
       assertSameOrigin(req);
       await recognizePart(req, res, mode);
+      return;
+    }
+    if (req.method === 'POST' && (pathname === '/api/verify-render' || pathname === '/api/local/verify-render' || (devModelsEnabled && pathname === '/api/dev/verify-render'))) {
+      assertSameOrigin(req);
+      await checkRender(req, res, mode);
       return;
     }
     // The car catalog for the make and model field: every make, then one make's model families.
