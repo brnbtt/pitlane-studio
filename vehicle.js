@@ -435,7 +435,7 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     // Angles, the same-car question, the body style and the family are optional: each has a
     // designed "unknown" answer downstream (null body, null family, null sameModel), so a silent
     // model must not throw away a recognition the studio already paid for.
-    if (name.startsWith('angle_') || name === 'same_model' || name === 'body' || name === 'model' || name === 'plates') return false;
+    if (name.startsWith('angle_') || ['same_model', 'body', 'model', 'plates', 'roof', 'tint'].includes(name)) return false;
     const answer = answers[name];
     return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
   });
@@ -514,8 +514,26 @@ const PLATE_CRITERIA = {
 };
 const MIN_PLATE = 0.5;
 function readPlates(answers) {
-  const answer = answers?.plates;
-  return Object.hasOwn(PLATE_CRITERIA, answer?.choice) && Number(answer?.confidence) >= MIN_PLATE
+  return readChoice(answers, 'plates', PLATE_CRITERIA);
+}
+
+// The photographed roof and window film are the two things the model most often "improves": it
+// paints a black roof in body color and lightens dark film. Naming what the photograph actually
+// shows, in the build's own words, is the cheapest way to stop that.
+const ROOF_CRITERIA = {
+  body: 'The roof is the car\'s body color.',
+  black: 'The roof is gloss black, two-tone or a black wrap, but still painted metal.',
+  glass: 'The roof is glass: a panoramic or sliding glass panel over the cabin.',
+  carbon: 'The roof is carbon fiber, matte black or another non-gloss material.'
+};
+const TINT_CRITERIA = {
+  clear: 'The side and rear windows are clear factory glass.',
+  light: 'The windows have a light smoke film, the interior still clearly visible.',
+  dark: 'The windows have dark film that hides the seats and headrests.'
+};
+function readChoice(answers, name, criteria) {
+  const answer = answers?.[name];
+  return Object.hasOwn(criteria, answer?.choice) && Number(answer?.confidence) >= MIN_PLATE
     ? answer.choice : null;
 }
 
@@ -590,19 +608,28 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
   // studio runs it when photos are added. A single photo is trivially one car, but it still decides
   // the plate rule, which otherwise has to describe a plate the car may not have.
   if (checkPhotos) {
-    const answer = await decide(request,
-      (references) => ({ market: 'Brazil', photos: references }),
-      {
-        ...(jpegs.length > 1 ? { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } } : {}),
-        plates: { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA }
-      },
-      jpegs
-    );
+    // At most four questions per call on the relay: the same-car question takes one, and the rest
+    // fill what room is left, in this order.
+    const questions = {
+      ...(jpegs.length > 1 ? { same_model: { type: 'noul', instructions: SAME_MODEL_QUESTION } } : {}),
+      plates: { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA }
+    };
+    const extras = [
+      ['roof', 'What does the roof of the car in the photos look like? Judge the material, not the color of the body around it.', ROOF_CRITERIA],
+      ['tint', 'How dark is the window film on the car? Judge the side windows by what shows through them.', TINT_CRITERIA]
+    ];
+    for (const [name, instructions, criteria] of extras) {
+      if (Object.keys(questions).length >= 4) break;
+      questions[name] = { type: 'choice', instructions, criteria };
+    }
+    const answer = await decide(request, (references) => ({ market: 'Brazil', photos: references }), questions, jpegs);
     // A missing answer is "unknown", never "different cars": the studio blocks the render on a low
     // score, and a model that skipped the question must not look like a mismatch.
     return {
       sameModel: jpegs.length > 1 ? sameModelOf(answer) : 1,
       plates: readPlates(answer),
+      roof: readChoice(answer, 'roof', ROOF_CRITERIA),
+      tint: readChoice(answer, 'tint', TINT_CRITERIA),
       angles: await readPhotoAngles(request, viewAngles, jpegs)
     };
   }

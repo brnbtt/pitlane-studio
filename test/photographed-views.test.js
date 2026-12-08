@@ -576,6 +576,12 @@ test('the body style and make anchor the car in every prompt, and the free-text 
     assert.ok(!/PITLANE/.test(noPlate), 'no PITLANE lettering anywhere in a no-plate prompt');
   }
   assert.ok(detected.includes('keeps the car at the size and position it has in that photograph'), 'the checklist checks the framing');
+  // What the photo check saw of the roof and the glass travels as its own sentence, so the model
+  // does not "improve" a black roof or lighten dark film.
+  const blackRoof = await prompt({ roof: 'black', 'tint-seen': 'dark' });
+  assert.ok(blackRoof.includes('The photographed roof is gloss black or two-tone'));
+  assert.ok(blackRoof.includes('The photographed windows carry dark film that hides the seats'));
+  assert.ok(!detected.includes('The photographed roof is'), 'with no answer, no sentence is invented');
   // Fitment moves the wheels sideways only, never larger.
   const flush = await prompt({ fitment: 'flush' });
   assert.ok(flush.includes('Only the sideways position changes'));
@@ -916,8 +922,10 @@ test('the photo check flags a set with different cars and reports the plates', a
   assert.equal(response.status, 200);
   const result = await response.json();
   assert.equal(result.sameModel, 0.2);
-  // The same call decides the plate paragraph the render will use.
+  // The same call decides the plate paragraph the render will use, plus the roof and the film.
   assert.equal(result.plates, 'none');
+  assert.equal(result.roof, 'body');
+  assert.equal(result.tint, 'dark');
 });
 
 test('a single photo is one car and still answers the plate question', async () => {

@@ -56,6 +56,9 @@ let photosMismatch = false;
 // What the photo check saw on the bumpers: none | front | rear | both, or null until it answers.
 // It decides which plate paragraph the model receives.
 let platesSeen = null;
+// What the photo check saw of the roof and the window film, in the build's own words.
+let roofSeen = null;
+let tintSeen = null;
 let photosOverride = false;
 // A conservative gate: a false block is worse than a missed warning, so only a strong answer flips it.
 const SAME_MODEL_MIN = 0.35;
@@ -1555,7 +1558,7 @@ async function createSourceLayout(panels) {
 function photosChanged({ reset = false, showSheet = false, mainChanged = false } = {}) {
   // The bumpers belong to the photo set: a plate answer from the previous set must not describe
   // this one. The check runs again as part of the add/remove flow and fills it back in.
-  platesSeen = null;
+  platesSeen = roofSeen = tintSeen = null;
   selectPhotos();
   updateReferenceList();
   if (reset) clearRenders();
@@ -1790,6 +1793,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       if (setBefore !== photoKey('preview')) return;
       photosMismatch = sameModelVerdict(result?.sameModel);
       platesSeen = typeof result?.plates === 'string' ? result.plates : null;
+      roofSeen = typeof result?.roof === 'string' ? result.roof : null;
+      tintSeen = typeof result?.tint === 'string' ? result.tint : null;
       if (photosMismatch) {
         suggestions.hidden = true;
         help.classList.add('error');
@@ -1821,6 +1826,8 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     showModelOptions(result);
     photosMismatch = sameModelVerdict(result.sameModel);
     if (typeof result.plates === 'string') platesSeen = result.plates;
+    if (typeof result.roof === 'string') roofSeen = result.roof;
+    if (typeof result.tint === 'string') tintSeen = result.tint;
     const rival = Array.isArray(result.alternatives) && result.alternatives.length ? Number(result.alternatives[0].probability) || 0 : 0;
     const mismatchNote = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
     if (confidence < 0.6 || confidence - rival < 0.15) {
@@ -2316,7 +2323,9 @@ build.addEventListener('submit', async (event) => {
   for (const category of categories) request.set(category.id, build.elements[category.id].value);
   request.set('output', output);
   request.set('body', bodyStyle.value);
-  if (platesSeen) request.set('plates', platesSeen);
+  for (const [field, value] of [['plates', platesSeen], ['roof', roofSeen], ['tint-seen', tintSeen]]) {
+    if (value) request.set(field, value);
+  }
   request.set('vehicle', vehicleName.value);
   const signature = buildSignature();
   const parts = currentParts();

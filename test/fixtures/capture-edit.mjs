@@ -28,10 +28,12 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     } else if (questions.part) {
       answers = { part: { type: 'choice', choice: 'spoiler', confidence: 0.91, probabilities: {} } };
     } else if (!questions.make && (questions.same_model || questions.plates)) {
-      // The photo check: the set is one car, and this car carries no plates.
+      // The photo check: the set is one car, with no plates, a body-color roof and dark film.
       answers = {
         ...(questions.same_model ? { same_model: { type: 'noul', noul: 0.2 } } : {}),
-        ...(questions.plates ? { plates: { type: 'choice', choice: 'none', confidence: 0.9, probabilities: {} } } : {})
+        ...(questions.plates ? { plates: { type: 'choice', choice: 'none', confidence: 0.9, probabilities: {} } } : {}),
+        ...(questions.roof ? { roof: { type: 'choice', choice: 'body', confidence: 0.9, probabilities: {} } } : {}),
+        ...(questions.tint ? { tint: { type: 'choice', choice: 'dark', confidence: 0.9, probabilities: {} } } : {})
       };
     } else if (questions.model) {
       const chosen = optionKey(questions.model.criteria, 'RX-7');

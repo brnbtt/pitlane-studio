@@ -417,8 +417,22 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     ? [`${text('Rear-only changes')}\n${rearEdits.map((heading) => `- ${text(heading)}`).join('\n')}`]
     : [];
   const detailSheet = referenceSheetIndex ? [text('Detail sheet')] : [];
-  return [text('Build summary'), text('Shared'), text(original ? 'Original scene' : 'Studio'), text(layout), ...detailSheet, ...required, ...rearOnly,
-    text('Build check'), text('Checklist')].join('\n\n');
+  // What the photo check actually saw of the roof and the glass, in the prompt's own vocabulary.
+  // The model otherwise "corrects" a black roof to body color and lightens dark film.
+  const roofNotes = {
+    body: 'The photographed roof is body color; it stays body color.',
+    black: 'The photographed roof is gloss black or two-tone; it keeps exactly that black, its gloss and its edges.',
+    glass: 'The photographed roof is glass; it stays glass.',
+    carbon: 'The photographed roof is carbon fiber or matte black; it keeps that material and finish.'
+  };
+  const tintNotes = {
+    clear: 'The photographed windows are clear factory glass; they stay clear.',
+    light: 'The photographed windows carry a light smoke film; they keep it.',
+    dark: 'The photographed windows carry dark film that hides the seats; it stays exactly that dark.'
+  };
+  const photographed = [roofNotes[form.get('roof')], tintNotes[form.get('tint-seen')]].filter(Boolean);
+  return [text('Build summary'), text('Shared'), ...photographed, text(original ? 'Original scene' : 'Studio'), text(layout), ...detailSheet,
+    ...required, ...rearOnly, text('Build check'), text('Checklist')].join('\n\n');
 }
 
 async function frameFinalPng(bytes) {
