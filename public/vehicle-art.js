@@ -8,13 +8,14 @@ const round = (value) => +(+value).toFixed(2);
 // tires, and each wheel as [cx, cy, r], all in image pixels.
 const SIDES = {
   sedan: { size: [480, 155], ground: 154, sill: 140, wheels: [[93.5, 119, 35.3], [385, 118.4, 35.6]] },
-  hatchback: { size: [480, 169], ground: 167, sill: 152, wheels: [[94.5, 131.3, 36.1], [392, 131.4, 35.6]] },
+  hatchback: { size: [480, 169], ground: 168, sill: 152, wheels: [[94.5, 131.3, 36.1], [392, 131.4, 35.6]] },
   coupe: { size: [480, 154], ground: 153, sill: 140, wheels: [[89.5, 117.2, 36.7], [387.5, 116.9, 36.8]] },
   pickup: { size: [480, 179], ground: 178, sill: 145, wheels: [[81.5, 138.9, 39.8], [366, 139.4, 39.2]] },
   suv: { size: [480, 200], ground: 199, sill: 165, wheels: [[81, 156, 43], [377, 156.9, 42.3]] },
   convertible: { size: [480, 152], ground: 151, sill: 138, wheels: [[88, 113.9, 38.8], [381.5, 115, 37.9]] },
 };
-const styleOf = (style) => (SIDES[style] ? style : 'coupe');
+// With no body style chosen the cards and the rail both show a sedan.
+const styleOf = (style) => (SIDES[style] ? style : 'sedan');
 
 export const carImage = (name) => `<img class="car-art" src="/${name}.webp" alt="" draggable="false" decoding="async">`;
 

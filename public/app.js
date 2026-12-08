@@ -766,7 +766,7 @@ function updateVehicleSummary() {
   byId('vehicle-title').textContent = name || (photo ? 'Make and model not set' : 'No car loaded');
   byId('vehicle-body').hidden = !style || style.id === 'auto';
   byId('vehicle-body').textContent = style?.label ?? '';
-  byId('vehicle-art').innerHTML = vehicleMini(bodyStyle.value || 'coupe');
+  byId('vehicle-art').innerHTML = vehicleMini(bodyStyle.value || 'sedan');
 }
 
 // One line above the render buttons says whether the screen shows the current build.
