@@ -750,6 +750,8 @@ summaryAll.addEventListener('click', () => {
   updateSummaryOverflow();
 });
 new ResizeObserver(updateSummaryOverflow).observe(summaryList);
+// The rail changes width when it collapses or the window is resized; the car drawing follows.
+new ResizeObserver(() => fitVehicleArt()).observe(document.querySelector('.vehicle-card'));
 
 byId('copy-build').addEventListener('click', async (event) => {
   const label = event.currentTarget.querySelector('span');
@@ -776,6 +778,35 @@ function updateVehicleSummary() {
   byId('vehicle-body').hidden = !bodyLabel;
   byId('vehicle-body').textContent = bodyLabel;
   byId('vehicle-art').innerHTML = vehicleMini(bodyStyle.value || 'sedan');
+  fitVehicleArt();
+}
+
+// The drawing lends its width to the name: a short name leaves room for a bigger car, a long one
+// takes the space and the car steps back, down to a floor. Measured, not guessed from the string.
+const ART_MAX = 64;
+const ART_MIN = 26;
+function fitVehicleArt() {
+  const card = document.querySelector('.vehicle-card');
+  const art = byId('vehicle-art');
+  if (!card || !art) return;
+  const title = byId('vehicle-title');
+  const body = byId('vehicle-body');
+  const edit = byId('vehicle-edit');
+  const style = getComputedStyle(card);
+  const inner = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (inner <= 0) return;
+  const gap = parseFloat(style.columnGap) || 12;
+  // Three columns and two gaps: the drawing, the text, the edit button.
+  const button = edit.hidden ? 0 : edit.getBoundingClientRect().width;
+  // The text's own width, measured off-screen: the element is already wrapped, so its scrollWidth
+  // is just the box it was given.
+  const context = (fitVehicleArt.context ??= document.createElement('canvas').getContext('2d'));
+  const titleStyle = getComputedStyle(title);
+  context.font = `${titleStyle.fontWeight} ${titleStyle.fontSize} ${titleStyle.fontFamily}`;
+  const text = Math.max(context.measureText(title.textContent).width, body.hidden ? 0 : body.scrollWidth);
+  const room = inner - button - gap * (edit.hidden ? 1 : 2) - text;
+  const size = Math.max(ART_MIN, Math.min(ART_MAX, Math.round(room)));
+  card.style.setProperty('--art-size', `${size}px`);
 }
 
 // One line above the render buttons says whether the screen shows the current build.
@@ -2121,6 +2152,8 @@ byId('keep-photos').addEventListener('click', () => {
 // Typing a name closes the suggestion list; the detected flag stays so a new photo clears it.
 vehicleName.addEventListener('input', () => {
   byId('vehicle-suggestions').hidden = true;
+  // The card repeats the name while it is being typed, not only after the field loses focus.
+  updateVehicleSummary();
   updateVehicleTools();
 });
 // Edit opens the fields under the card; Done folds them back once the car has a name.
