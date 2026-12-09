@@ -90,7 +90,11 @@ const assetTypes = new Map([
   ['js', 'text/javascript; charset=utf-8'],
   ['css', 'text/css; charset=utf-8'],
   ['svg', 'image/svg+xml'],
-  ['webp', 'image/webp']
+  ['webp', 'image/webp'],
+  // The car cutout model and its runtime (see scripts/vendor-cutout.mjs).
+  ['wasm', 'application/wasm'],
+  ['tflite', 'application/octet-stream'],
+  ['task', 'application/octet-stream']
 ]);
 function assetFor(pathname) {
   const name = pathname === '/' ? 'index.html' : pathname.slice(1);
@@ -438,13 +442,13 @@ async function buildPrompt(form, output, viewCount, plan, catalog, hasDesignDraw
     ...required, ...rearOnly, ...corrections, text('Build check'), text('Checklist')].join('\n\n');
 }
 
-async function frameFinalPng(bytes) {
+async function frameFinalPng(bytes, background = FINAL_FRAME.background) {
   const image = sharp(bytes);
   const { format, width, height, orientation } = await image.metadata();
   if (!['png', 'jpeg', 'webp'].includes(format)) throw new Error('Unsupported raster image.');
   if (format === 'png' && width === FINAL_FRAME.width && height === FINAL_FRAME.height && (!orientation || orientation === 1)) return bytes;
   return image.autoOrient().resize(FINAL_FRAME.width, FINAL_FRAME.height, {
-    fit: 'contain', background: FINAL_FRAME.background
+    fit: 'contain', background
   }).png().toBuffer();
 }
 
@@ -739,7 +743,7 @@ async function renderCar(req, res, mode) {
     }
   } else if (output === 'sheet') {
     try {
-      png = await frameFinalPng(png);
+      png = await frameFinalPng(png, FINAL_FRAME.bars);
     } catch {
       throw new RequestError(502, 'The image service returned an unreadable final image.');
     }

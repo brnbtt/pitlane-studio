@@ -673,6 +673,8 @@ details[open] > summary .chevron { rotate: 180deg; }
 #vehicle, #before { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .viewport:not(.has-photo) #vehicle, .viewport.fill #vehicle, .viewport.fill #before { object-fit: cover; }
 #before { z-index: 1; clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
+/* Placed by generating-effect.js over the picture's own box while a render is in flight. */
+.generating-effect { position: absolute; z-index: 2; pointer-events: none; }
 .compare { position: absolute; inset: 0; z-index: 2; cursor: ew-resize; touch-action: none; user-select: none; }
 .compare-line {
   position: absolute;

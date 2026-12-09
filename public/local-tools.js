@@ -5,6 +5,7 @@
 //   build written out, ready to paste into a chat (image only, so the chat keeps the picture).
 import { BODY_STYLES, categories } from './catalog.js';
 import { latestBuild } from './render-history.js';
+import { createGeneratingEffect } from './generating-effect.js';
 
 const byId = (id) => document.getElementById(id);
 // What the server said each render cost, keyed by view, for the DEV line and the Copy log.
@@ -74,7 +75,7 @@ function ensureDevStyles() {
       background: none; color: var(--ink); font: inherit; font-size: .8125rem; font-weight: 550; cursor: pointer;
     }
     .dev-action:hover { background: var(--surface); }
-    .dev-action[aria-expanded=true] { background: var(--accent); color: var(--on-accent); }
+    .dev-action[aria-expanded=true], .dev-action[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
     /* The top bar has no room left at this width: hide the pill (and its lab) instead of overflowing. */
     @media (max-width: 1280px) {
       .dev-panel, #model-lab { display: none !important; }
@@ -94,6 +95,7 @@ function addDevPanel() {
     <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg><span class="dev-word">DEV</span></span>
     <span class="dev-sep" aria-hidden="true"></span>
     <button type="button" class="dev-action" id="dev-last-build" title="Replace the current build with the newest one in the render history">Apply last build</button>
+    <button type="button" class="dev-action" id="dev-effect" aria-pressed="false" title="Play the generating effect on the picture without rendering">Effect</button>
     <button type="button" class="dev-action" id="dev-models" aria-expanded="false" aria-controls="model-lab" hidden>Models</button>`;
   // In the top bar, between the history buttons and the engine controls: out of the way of the
   // build sheet and the render buttons.
@@ -119,6 +121,14 @@ function addDevPanel() {
     applyBuild(parts, 'Last build');
     lastBuild.textContent = 'Build applied';
     setTimeout(() => { lastBuild.textContent = 'Apply last build'; }, 2000);
+  });
+  // A second instance of the design bay's effect, so it can be judged without a render.
+  const effect = createGeneratingEffect(byId('viewport'), byId('vehicle'));
+  byId('dev-effect').addEventListener('click', (event) => {
+    const on = event.currentTarget.getAttribute('aria-pressed') !== 'true';
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+    if (on) effect.start();
+    else effect.stop();
   });
 }
 

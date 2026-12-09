@@ -3,6 +3,7 @@ import { kitArt, vehicleMini, vehicleSide, vehicleSidePart, vehicleTop } from '.
 import { assignDefaultAngles, buildViewPlan, finalModes, layoutCells, layoutColumns, studioViewPlan } from './views.js';
 import { saveRender } from './render-history.js';
 import { createEngineMode } from './engine-mode.js';
+import { createGeneratingEffect } from './generating-effect.js';
 import { BODY_STYLES, categories, groups, FINAL_FRAME, PRODUCT_PARTS, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_VEHICLE_NAME, VIEW_ANGLES, MAX_PHOTO_BYTES, MAX_CAR_PHOTOS, PHOTO_TYPES } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -20,6 +21,7 @@ const sheetButton = byId('render-sheet');
 const engineButtons = document.querySelectorAll('[data-engine]');
 const build = byId('build');
 const vehicle = byId('vehicle');
+const generatingEffect = createGeneratingEffect(byId('viewport'), vehicle);
 const sourceViews = byId('source-views');
 const bodyStyle = byId('body-style');
 const vehicleName = byId('vehicle-name');
@@ -2563,6 +2565,7 @@ build.addEventListener('submit', async (event) => {
     const id = crypto.randomUUID?.() ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
     request.set('progress-id', id);
     progress = trackRenderProgress(id, local);
+    generatingEffect.start();
     updateControls();
     // Keep original photo edits the main photo alone; the other photos only help as references.
     const plan = output === 'sheet' && !byId('scene-original').checked ? viewPlan() : null;
@@ -2646,6 +2649,7 @@ build.addEventListener('submit', async (event) => {
     message = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
   } finally {
     progress?.stop();
+    generatingEffect.stop();
     rendering = null;
     if (applyingFixes) {
       if (corrected) {

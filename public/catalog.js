@@ -11,7 +11,9 @@ export const MAX_DECISION_PHOTOS = 4;
 // Default input cap for MAI, FLUX through the relay, and the local runtime.
 export const MAX_EDIT_IMAGES = 5;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const FINAL_FRAME = { width: 1920, height: 1080, background: '#e6e6e6' };
+// `background` fills the frame sent to the model (it matches the light-gray studio); `bars` pads the
+// delivered final when the model answers in another aspect ratio.
+export const FINAL_FRAME = { width: 1920, height: 1080, background: '#e6e6e6', bars: '#000000' };
 
 // Camera angles for a four-view final, in sheet order. Photos keep the angle the studio assigns;
 // the remaining panels are generated, each at a different angle from this list.

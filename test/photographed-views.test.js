@@ -1048,11 +1048,11 @@ test('a portrait model result is centered, uncropped, in the downloadable 16:9 P
     const start = (y * info.width + x) * info.channels;
     return data.subarray(start, start + 3).toString('hex');
   }
-  // The full 1:2 image occupies the middle 540 columns; both ends and both margins survive.
-  assert.equal(pixel(689, 0), 'e6e6e6');
+  // The full 1:2 image occupies the middle 540 columns; both ends and both black bars survive.
+  assert.equal(pixel(689, 0), '000000');
   assert.equal(pixel(690, 0), 'ff0000');
   assert.equal(pixel(1229, 1079), '0000ff');
-  assert.equal(pixel(1230, 1079), 'e6e6e6');
+  assert.equal(pixel(1230, 1079), '000000');
 });
 
 test('preview keeps the source framing and provider output dimensions', async () => {
