@@ -75,7 +75,7 @@ export async function saveRender(blob, headers, { output, vehicle, parts }) {
     cost: headers.get('X-Pitlane-Cost-Usd'),
     // GPT models take a quality setting; MAI and FLUX have none, so the header is absent there.
     quality: headers.get('X-Pitlane-Quality'),
-    outputOnly: costBasis === 'output-only', local: costBasis === 'local'
+    outputOnly: costBasis === 'output-only'
   };
   const save = () => historyRequest('readwrite', (store) => store.add(record));
   try {
@@ -109,11 +109,15 @@ async function pruneOldest(keep = MAX_RECORDS) {
 function clearImage() {
   image.removeAttribute('src');
   download.removeAttribute('href');
+  openFrame.removeAttribute('href');
+  fullSize.removeAttribute('href');
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = undefined;
 }
 
-const typeLabel = (record) => record.output === 'sheet' ? 'Final' : 'Preview';
+const typeLabel = (record) => (record.output === 'sheet' || record.output === 'final')
+  ? 'Final'
+  : record.output === 'preview' ? 'Preview' : 'Render';
 
 // The parts as the client reads them. A record stores the chosen values; the labels come from the
 // catalog. Renders saved before that keep their plain text, and one older still has neither, which
@@ -141,9 +145,8 @@ function buildSummary(record) {
 // One line per saved render: model with its effort, time and cost, the same reading the row above
 // the image gives.
 const costLine = (record) => {
-  const cost = record.local ? 'Local - no API charge'
-    : record.cost === null || record.cost === undefined ? 'Cost unavailable'
-      : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const cost = record.cost == null ? 'Cost unavailable'
+    : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
   // The header carries GPT Image's quality tier, not a reasoning effort.
   const model = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} quality` : ''}`;
   return [model, record.seconds ? `${record.seconds} s` : '', cost]
@@ -177,14 +180,18 @@ async function composeLog(record) {
   canvas.width = pad * 2 + panelWidth;
   canvas.height = pad + headerHeight + panelHeight + pad + lines.length * lineHeight + pad;
   const context = canvas.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = '#1a211f';
-  context.font = '600 22px system-ui, sans-serif';
-  context.fillText(`${typeLabel(record).toUpperCase()} #${record.id} - ${record.vehicle || 'Client car'}`, pad, pad + 22);
-  context.drawImage(bitmap, pad, pad + headerHeight, panelWidth, panelHeight);
-  context.font = '20px ui-monospace, Consolas, monospace';
-  lines.forEach((line, index) => context.fillText(line, pad, pad + headerHeight + panelHeight + pad + 22 + index * lineHeight));
+  try {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = '#1a211f';
+    context.font = '600 22px system-ui, sans-serif';
+    context.fillText(`${typeLabel(record).toUpperCase()} #${record.id} - ${record.vehicle || 'Client car'}`, pad, pad + 22);
+    context.drawImage(bitmap, pad, pad + headerHeight, panelWidth, panelHeight);
+    context.font = '20px ui-monospace, Consolas, monospace';
+    lines.forEach((line, index) => context.fillText(line, pad, pad + headerHeight + panelHeight + pad + 22 + index * lineHeight));
+  } finally {
+    bitmap.close();
+  }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('empty canvas'))), 'image/png'));
 }
 
@@ -209,9 +216,33 @@ function partsFrom(record) {
 }
 
 // The build of the newest render, for the dev page's "Apply last build" button.
+// Reads only the newest record via a reverse cursor instead of loading all saved PNG Blobs.
 export async function latestBuild() {
-  const saved = await historyRequest('readonly', (store) => store.getAll());
-  const newest = saved[saved.length - 1];
+  const db = await openHistory();
+  const newest = await new Promise((resolve, reject) => {
+    let settled = false;
+    try {
+      const transaction = db.transaction('renders', 'readonly');
+      const request = transaction.objectStore('renders').openCursor(null, 'prev');
+      request.onsuccess = () => {
+        if (settled) return;
+        settled = true;
+        resolve(request.result?.value ?? null);
+      };
+      request.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(request.error);
+      };
+      transaction.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(transaction.error ?? request.error);
+      };
+    } catch (error) {
+      reject(error);
+    }
+  });
   return newest ? partsFrom(newest) : null;
 }
 
@@ -233,7 +264,7 @@ function showEntry() {
   if (!record) return;
   // Older records have no cost or time at all; `== null` covers both null and undefined so the
   // line never reads "Est. $undefined USD".
-  const cost = record.local ? 'Local, no API charge' : record.cost == null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
+  const cost = record.cost == null ? 'Cost unavailable' : `Est. $${record.cost} USD${record.outputOnly ? ' (output only)' : ''}`;
   const time = record.seconds ? `, ${record.seconds} s` : '';
   details.textContent = `${record.model || 'Model unavailable'}${record.quality ? `, ${record.quality} quality` : ''}${time}, ${cost}`;
   if (!record.blob) {
@@ -258,7 +289,7 @@ async function refreshHistory() {
   const id = ++refreshId;
   try {
     const saved = await historyRequest('readonly', (store) => store.getAll());
-    if (id !== refreshId) return;
+    if (id !== refreshId || !dialog.open) return;
     records = saved.reverse();
     const selected = picker.value;
     picker.replaceChildren(...records.map((record) => new Option(

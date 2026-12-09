@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "dataDriven": {
+    "paint": {
+      "positive": "Repaint all body-colored panels in {brief} ({hex}), including mirror caps, door handles, fuel flap, and painted bumper parts, keeping factory black, chrome, and textured trim unchanged.",
+      "short": "{brief} ({hex}) body paint"
+    },
+    "rim": {
+      "positive": "Finish all visible wheel spokes and rim lips in {label} ({hex}).",
+      "short": "{label} ({hex}) wheels"
+    },
+    "calipers": {
+      "positive": "Paint visible brake calipers in gloss {label} ({hex}).",
+      "short": "gloss {label} ({hex}) calipers"
+    },
+    "stance": {
+      "lifted": "Raise ride height ~{absDelta} mm above photographed stance with a taller wheel-arch gap over the same tires.",
+      "lowered": "Lower ride height ~{absDelta} mm below photographed stance with a tighter wheel-arch gap over the same tires.",
+      "slammed": "Lower ride height ~{absDelta} mm below photographed stance so upper tire edges tuck just inside the arches over the same tires.",
+      "guard": "Vertical body height only; keep tire and rim sizes exact."
+    }
+  },
+  "bodyStyles": {
+    "auto": "Preserve the exact photographed body style and door count.",
+    "hatchback": {
+      "positive": "compact two-box hatchback with continuous roofline running straight to an upright rear hatch/tailgate carrying the rear glass and a short stubby rear overhang directly behind the rear wheels",
+      "guard": "Preserve the exact two-box hatchback roofline, C-pillar, and upright rear hatch from the photos in every view; never stretch the rear into a three-box sedan, notchback, or protruding trunk deck."
+    },
+    "sedan": {
+      "positive": "three-box sedan with separate horizontal trunk lid behind the rear window",
+      "guard": "Keep the exact three-box sedan silhouette and door count in every view."
+    },
+    "suv": {
+      "positive": "SUV/crossover with tall body, raised clearance, and upright rear tailgate",
+      "guard": "Keep the exact SUV silhouette, ride proportions, and upright tailgate in every view."
+    },
+    "pickup": "pickup truck with cab and open cargo bed",
+    "coupe": "two-door coupe with low sloping roofline",
+    "convertible": "convertible with folding roof kept open or closed as photographed",
+    "wagon": {
+      "positive": "station wagon with extended roofline ending in an upright rear tailgate",
+      "guard": "Keep the extended wagon roofline and rear hatch in every view; never shorten into a sedan."
+    },
+    "van": "van/MPV with tall one-box body and short hood",
+    "_guard": "Keep this exact body style and door count in every view."
+  },
+  "categories": {
+    "finish": {
+      "gloss": "Give body paint a deep high-gloss clear coat.",
+      "satin": "Give body paint a smooth soft satin sheen.",
+      "matte": "Give body paint a flat low-glare matte finish."
+    },
+    "livery": {
+      "stripes": {
+        "positive": "Add twin parallel centerline racing stripes across hood, roof, and rear deck or hatch (white on dark paint, charcoal on light paint) with a narrow body-color gap.",
+        "guard": "Stop stripes at any glass roof."
+      },
+      "side": "Add one crisp contrasting horizontal stripe along lower doors and sills on each visible side.",
+      "roof": {
+        "positive": "Wrap solely the flat top roof panel in gloss black cut cleanly at windshield header, rear glass header, and roof channels, keeping pillars, cant rails, and door frames in body color or factory trim.",
+        "guard": "Never black out A/B/C pillars, cant rails, or door frames; keep body-colored pillars matching the hood."
+      }
+    },
+    "tint": {
+      "keep": {
+        "positive": "Keep every window at its exact photographed clarity or tint shade across front doors, rear doors, quarter glass, and rear window.",
+        "guard": "Do not lighten, darken, or remove film; keep rear window as glass."
+      },
+      "light": {
+        "positive": "Tint all side windows (front/rear doors, mirror-corner glass, rear-pillar quarter glass, far-side glass) and rear window evenly in 35% smoke film, dimming seats to muted gray while keeping the windshield at photographed clarity.",
+        "guard": "Match quarter glass and front doors evenly; leave windshield untouched."
+      },
+      "dark": {
+        "positive": "Tint all side windows (front/rear doors, mirror-corner glass, rear-pillar quarter glass, far-side glass) and rear window evenly in deep 15% limousine film, concealing seats beneath glossy {sceneReflections} while keeping the windshield at photographed clarity.",
+        "guard": "Keep front doors and quarter glass equally opaque; leave windshield untouched."
+      }
+    },
+    "wheels": {
+      "five-spoke": "Fit forged five-spoke alloy wheels with five wide straight spokes and open triangular brake windows.",
+      "ten-spoke": {
+        "positive": "Fit forged ten-spoke alloy wheels with ten slim, evenly spaced straight radial spokes.",
+        "guard": "Straight single radial spokes only, never curved or paired."
+      },
+      "y-spoke": "Fit Y-spoke alloy wheels with five spokes splitting midway into Y-branches so ten tips meet the rim.",
+      "star-spoke": "Fit star-spoke alloy wheels with seven evenly spaced straight tapered spokes widening toward the rim.",
+      "twin-spoke": "Fit twin-spoke alloy wheels with ten straight spokes in five close parallel pairs and five wide openings.",
+      "deep-dish": {
+        "positive": "Fit deep-dish alloy wheels with a wide stepped outer lip framing short recessed spokes.",
+        "guard": "Build the dish inside the specified rim diameter."
+      }
+    },
+    "size": {
+      "original": "keep photographed tire tread width and sidewall height",
+      "195-65": "fit 195/65 tires (195 mm tread, tall ~127 mm sidewall)",
+      "205-55": "fit 205/55 tires (205 mm tread, balanced ~113 mm sidewall)",
+      "225-40": "fit 225/40 low-profile tires (225 mm tread, slim ~90 mm sidewall)"
+    },
+    "diameter": {
+      "original": "keep photographed bead-to-bead rim diameter",
+      "d16": "use 16-inch (406 mm) rims",
+      "d17": "use 17-inch (432 mm) rims",
+      "d18": "use 18-inch (457 mm) rims"
+    },
+    "tyres": {
+      "letters": {
+        "positive": "Add raised white stylized sidewall lettering around every tire.",
+        "guard": "Generic shapes only, never real brand names."
+      },
+      "redline": "Add a thin red pinstripe circling each tire sidewall near the rim.",
+      "whitewall": "Give each tire a classic crisp white sidewall band."
+    },
+    "front": {
+      "lip": {
+        "positive": "Mount a flush black front lip shelf along the full lower front bumper edge extending slightly forward.",
+        "guard": "Flush under bumper; no struts, rods, or canards."
+      },
+      "splitter": "Mount a carbon-fiber track splitter extending forward beneath the front bumper with small carbon corner canards."
+    },
+    "skirts": {
+      "street": {
+        "positive": "Fit smooth low-profile gloss black side skirts flush along both sills between wheel arches.",
+        "guard": "Plain and flush; no vents or fins."
+      },
+      "blades": {
+        "positive": "Fit smooth gloss black side skirt blades projecting slightly outward beneath both sills from front arch to rear arch with a subtle gap and short upward kick ahead of the rear wheel.",
+        "guard": "Smooth gloss black only, ending at the rear arch."
+      }
+    },
+    "diffuser": {
+      "street": "Fit a subtle black rear diffuser along the lower center of the rear bumper.",
+      "race": "Fit a carbon-fiber race diffuser with tall vertical rear-facing fins along the lower rear bumper."
+    },
+    "spoiler": {
+      "lip": {
+        "trunk": "Fit a subtle {finish} lip spoiler flush on the trunk trailing edge.",
+        "tailgate": {
+          "positive": "Fit a slim factory-style {finish} lip spoiler flush on the top tailgate edge above rear glass, tapered inside hatch corners.",
+          "guard": "Behind roof-to-hatch seam; no endplates, fins, or gap."
+        }
+      },
+      "ducktail": {
+        "trunk": "Fit a sculpted raised {finish} ducktail spoiler molded into the trunk trailing edge."
+      },
+      "roof": {
+        "trunk": "Fit a clean {finish} roof spoiler along the rear roof edge above rear glass, keeping the main roof finish intact.",
+        "tailgate": {
+          "positive": "Fit a sleek {finish} sport spoiler flush on the top tailgate edge above rear glass with a shallow upturn and tapered corners.",
+          "guard": "Behind roof-to-hatch seam; no endplates or struts."
+        }
+      },
+      "wing": {
+        "trunk": {
+          "positive": "Mount a {finish} GT wing on two compact swan-neck uprights near the trunk trailing edge, curved blade and flat endplates inside taillight width and well below roofline (~1/3 up rear glass).",
+          "guard": "Keep below roofline and within taillight width in every view."
+        },
+        "tailgate": {
+          "positive": "Fit a low-profile {finish} sport tailgate spoiler flush on the top hatch edge above rear glass with shallow upturn and tapered corners.",
+          "guard": "Flush behind roof-to-hatch seam; no uprights or endplates."
+        }
+      },
+      "blackOnly": {
+        "positive": "Finish the photographed rear spoiler cleanly in gloss black edge to edge, stopping at its mounting seam while keeping roof, pillars, and frames in their build colors.",
+        "guard": "Keep photographed shape; if none exists, leave unchanged."
+      }
+    },
+    "fenders": {
+      "flares": "Fit body-color bolt-on fender flares neatly around all four wheel arches.",
+      "widebody": {
+        "positive": "Fit blended body-color widebody fenders widening arches outward, setting wheels outboard beneath them at their specified tire and rim size.",
+        "guard": "Widen outward only; never enlarge wheels."
+      }
+    },
+    "hood": {
+      "vented": "Fit a body-color hood with two integrated heat-extractor vents.",
+      "carbon": "Fit an exposed clear-coated carbon-fiber hood with uniform weave along factory shut lines."
+    },
+    "camber": {
+      "mild": "Set mild -1.5° negative camber with wheel tops tilting slightly inward.",
+      "aggressive": "Set aggressive -4° negative camber with wheel tops visibly leaning inward."
+    },
+    "fitment": {
+      "flush": {
+        "positive": "Space wheels straight outboard so wheel faces and sidewalls sit flush with fender lips at exact tire and rim size.",
+        "guard": "Sideways offset only; keep rim, tire, and height exact."
+      },
+      "wide": {
+        "positive": "Widen axle track with spacers so wheels sit slightly outboard of fender lips at exact tire and rim size.",
+        "guard": "Sideways offset only; keep rim, tire, and height exact."
+      }
+    },
+    "exhaust": {
+      "dual": "Fit two large round polished stainless exhaust tips inside the rear bumper's lower rear-facing outlets.",
+      "quad": "Fit four round polished stainless exhaust tips (two pairs) inside the rear bumper's lower rear-facing outlets.",
+      "titanium": "Fit round burnt-titanium exhaust tips with blue-to-gold heat tint inside the rear bumper's lower rear-facing outlets."
+    }
+  },
+  "wheelsMeta": {
+    "faceOnly": {
+      "positive": "Replace solely the alloy face inside the photographed rim edge, keeping photographed tire sidewall, tread, outer diameter, and ground contact intact.",
+      "guard": "Replace spokes completely while leaving tire untouched."
+    },
+    "keepDesign": "Keep the photographed spoke design scaled cleanly to the specified rim diameter.",
+    "designDrawing": {
+      "positive": "Copy exact spoke count and geometry from {imageRef} as photorealistic alloy wheels in perspective.",
+      "guard": "Spoke layout only from {imageRef}; discard flat style and background."
+    },
+    "allWheelsGuard": "Identical spoke count and design on every visible wheel."
+  },
+  "rearGuards": {
+    "diffuser": {
+      "positive": "Mount strictly beneath the rear bumper with fins facing straight back; front 3/4 or side views show solely any subtle lower edge.",
+      "guard": "Never put diffuser fins on rear corners, behind rear wheels, or front bumper."
+    },
+    "exhaust": {
+      "positive": "Mount strictly in the rear-facing lower panel of the rear bumper as one set (max one pair per side), visible solely when that rear face shows.",
+      "guard": "Never place tips on sills, side skirts, wheel arches, rear corners, or front bumpers."
+    }
+  },
+  "product": {
+    "wheels": "Replace every wheel face with the exact wheel from {imageRef}, matching spokes, lip, center cap, and finish in perspective.",
+    "front": "Fit the exact front lip/splitter from {imageRef} along the lower front bumper edge.",
+    "skirts": "Fit the exact side skirts from {imageRef} along both sills between the wheel arches.",
+    "diffuser": "Fit the exact rear diffuser from {imageRef} centered under the rear bumper, keeping exhaust outlets.",
+    "spoiler": "Fit the exact rear spoiler from {imageRef} onto the rear (trunk or top tailgate edge) in {finishOrOriginal} within taillight width.",
+    "fenders": "Fit the exact fender flares or widebody fenders from {imageRef} symmetrically around all four wheel arches.",
+    "hood": "Replace the hood with the exact hood from {imageRef} aligned to factory shut lines, keeping headlights, grille, and windshield untouched.",
+    "exhaust": "Fit the exact exhaust tips from {imageRef} into the rear bumper's rear-facing outlets.",
+    "_short": "client's {label} from {imageRef}",
+    "_isolateGuard": "Copy only the physical part in realistic lighting; omit background, text, and packaging."
+  },
+  "scene": {
+    "studio": {
+      "positive": "Place the car in a Pitlane studio: seamless light-gray cyclorama (~85% gray wall curving into ~78% matte gray floor) with clear overhead space.",
+      "lighting": "Neutral 5500 K studio light: overhead soft key tilted ~30° forward, balanced camera-height fill (~2:1), subtle shoulder rim highlights, long smooth paint reflections, soft tire contact shadows, and faint floor reflections.",
+      "short": "seamless matte light-gray cyclorama with neutral 5500 K studio lighting",
+      "guard": "Remove all original surroundings; show no ceiling, lamps, softboxes, or vignette."
+    },
+    "original": {
+      "positive": "Keep Image 1's exact surroundings, floor, framing, lens, lighting, shadows, color grade, and grain intact, blending only modified parts into scene light.",
+      "short": "original photographed scene, lighting, framing, and plates intact",
+      "guard": "Do not move to a studio, relight, or alter original plates or untouched pixels."
+    }
+  },
+  "plates": {
+    "present": {
+      "positive": "Replace every photographed license plate with a matte black plate of identical size, position, and angle reading {quote}PITLANE{quote} in centered white capitals.",
+      "short": "matte black {quote}PITLANE{quote} plates replacing photographed plates",
+      "guard": "Single word PITLANE only; keep bare bumpers bare."
+    },
+    "none": {
+      "positive": "Keep both front and rear bumpers completely bare and clean as photographed, leaving empty mounts untouched.",
+      "short": "bare clean bumpers",
+      "guard": "Do not add any plate, holder, bracket, or lettering."
+    },
+    "original": {
+      "positive": "Keep all license plates exactly as photographed.",
+      "short": "photographed plates intact",
+      "guard": "Leave original plates untouched."
+    }
+  },
+  "observed": {
+    "roof": {
+      "bodySame": "Keep the photographed body-color roof matched to factory body paint.",
+      "bodyRepainted": "Repaint the photographed body-color roof panel in {brief} ({hex}) to match the painted body.",
+      "black": { "positive": "Keep the photographed gloss-black or two-tone roof in its exact black finish and edges.", "guard": "Do not repaint the black roof." },
+      "glass": { "positive": "Keep the photographed glass roof as dark panoramic glass with authentic reflections.", "guard": "Do not paint over the glass roof." },
+      "carbon": { "positive": "Keep the photographed carbon or matte-black roof in its exact material and edges.", "guard": "Do not repaint the carbon roof." },
+      "generalRepaint": { "positive": "Keep any photographed black, two-tone, carbon, or glass roof in its original finish while painting a body-color roof in {brief} ({hex}).", "guard": "Never paint over a black, carbon, or glass roof." }
+    },
+    "tint": {
+      "clear": { "positive": "Keep all photographed windows as clear factory glass with interior visible.", "guard": "Do not darken clear glass." },
+      "light": { "positive": "Keep photographed light smoke tint evenly across every window.", "guard": "Do not lighten or darken tint." },
+      "dark": { "positive": "Keep photographed dark window film at its exact deep shade concealing seats.", "guard": "Do not lighten or remove dark tint." }
+    }
+  },
+  "fixes": {
+    "platePresent": { "positive": "Replace every photographed plate with the matte black {quote}PITLANE{quote} plate at exact size and position, keeping bare bumpers bare.", "guard": "Never leave an original plate or add one to a bare bumper." },
+    "plateNone": { "positive": "Keep both front and rear bumpers completely bare and clean as photographed.", "guard": "Remove any added plate, lettering, or bracket." },
+    "plateOriginal": "Keep all photographed license plates completely intact as in Image 1.",
+    "wheels": { "positive": "Match exact specified rim diameter, tire sidewall height, and wheel design on every wheel.", "guard": "Never enlarge wheels or thin sidewalls." },
+    "frame": { "positive": "Match Image 1's exact framing, crop, camera distance, and vehicle scale.", "guard": "Do not zoom out, shrink, or recenter." },
+    "frameStudio": "Frame the complete car cleanly across all four studio panels at consistent scale and balanced margins.",
+    "parts": "Apply every requested modification accurately in its exact mounting place with specified shape, color, and finish.",
+    "extra": "Keep all unmodified panels, trim, lamps, badges, glass, wheel proportions, and surroundings faithful to the photos."
+  },
+  "layouts": {
+    "preview": { "positive": "Deliver one clean studio photo matching Image 1's exact angle, framing, and visible sides.", "short": "single studio photo matching Image 1's angle", "guard": "No extra views, borders, or overlays." },
+    "original": { "positive": "Deliver Image 1 edited in place at its exact aspect ratio, framing, angle, and surroundings.", "short": "Image 1 edited in place in its original scene", "guard": "No borders, padding, or overlays." },
+    "sheet": { "positive": "Edit Image 1 in place into one PNG with the exact {viewCount} photographed view(s), preserving panel order, framing, and scale.", "short": "{viewCount}-view studio sheet keeping Image 1's layout", "guard": "No extra angles or overlays." },
+    "fourViews": { "positive": "Edit Image 1 into a 16:9 2×2 studio sheet: keep photographed panels at exact angle, crop, and scale; render generated panels centered with ~10% margin at matching car height.", "short": "16:9 2×2 four-view studio sheet", "guard": "Never zoom photographed panels, repeat/mirror angles, or add captions." },
+    "studioViews": { "positive": "Create a fresh 16:9 2×2 studio photo shoot using the photos strictly as vehicle reference, rendering all four panels at unified camera height, focal length, matching car height, and ~10% studio margin.", "short": "fresh 16:9 2×2 studio shoot from all four angles", "guard": "Redraw all four panels cleanly with no repeated/mirrored angles or captions." }
+  },
+  "shared": {
+    "identity": { "positive": "Preserve exact vehicle identity, generation, trim, door count, seams, grille, lamps, glass, badges, center caps, roof antenna, and wipers.", "guard": "Never substitute another car, drop the antenna, or invent badge letters." },
+    "proportions": { "positive": "Preserve real-world proportions (length, height, wheelbase, overhangs, wheel-to-body ratio, track width) with natural optics.", "guard": "Never stretch, toy-scale, or wide-angle distort." },
+    "sharpness": { "positive": "Render crisp photographic detail on round rims, sharp spokes, lug nuts, tire sidewalls, and authentic badges.", "guard": "Avoid warped rims, melted spokes, or smeared badges." },
+    "detailSheet": "Image {index} is a multi-photo detail reference sheet of this same car; use it solely to verify authentic details while following the requested layout."
+  }
+}

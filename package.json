@@ -11,12 +11,9 @@
     "start": "node --env-file-if-exists=.env server.js",
     "access": "node foundry-relay/owner.js",
     "refresh-catalog": "node --env-file-if-exists=.env scripts/refresh-catalog.mjs",
-    "cutout": "node scripts/vendor-cutout.mjs",
-    "postinstall": "node scripts/vendor-cutout.mjs",
-    "test": "node --test test/photographed-views.test.js test/views.test.js test/vehicle.test.js test/foundry-access.test.js"
+    "test": "node --test test/prompt-compiler.test.js test/photographed-views.test.js test/views.test.js test/vehicle.test.js test/foundry-access.test.js"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "1.3.0",
     "heic-decode": "2.1.0",
     "sharp": "0.35.6"
   }

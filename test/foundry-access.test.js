@@ -67,9 +67,7 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     const progress = () => fetch(`${base}/api/render-progress?id=${progressId}`);
     const edit = () => fetch(`${base}/api/render`, { method: 'POST', body: form });
     assert.deepEqual((await getStatus()).access, { state: 'unrequested' });
-    for (const route of ['/api/access/request', '/api/local/setup']) {
-      assert.equal((await fetch(`${base}${route}`, { method: 'POST', headers: { Origin: 'https://other.invalid' } })).status, 403);
-    }
+    assert.equal((await fetch(`${base}/api/access/request`, { method: 'POST', headers: { Origin: 'https://other.invalid' } })).status, 403);
     assert.equal((await edit()).status, 403);
     assert.equal((await progress()).status, 404);
     const request = await fetch(`${base}/api/access/request`, {
@@ -121,9 +119,9 @@ test('a clone without .env uses its device approval for Foundry and never sends 
     completeEdit();
     const response = await pending;
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('x-pitlane-model'), 'MAI-Image-2.7-Flash');
+    assert.equal(response.headers.get('x-pitlane-model'), 'MAI-Image-2.7');
     assert.deepEqual(await (await progress()).json(), { message: 'Render complete.' });
-    assert.deepEqual(edits, ['MAI-Image-2.7-Flash']);
+    assert.deepEqual(edits, ['MAI-Image-2.7']);
     state = 'revoked';
     assert.equal((await getStatus()).renderingEnabled, false);
     assert.equal((await edit()).status, 403);

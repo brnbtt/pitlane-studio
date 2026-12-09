@@ -1,5 +1,5 @@
-// USD, Azure Global Standard list rates checked 2026-12-02. Token rates are per million.
-// Providers report usage inconsistently, so the picker also shows a labeled baseline.
+// USD, Azure Global Standard list rates checked 2026-12-02 and Ideogram API v2 rates checked 2026-12-09.
+// Token rates are per million. Providers report usage inconsistently, so the picker also shows a labeled baseline.
 const tokenPrice = (text, image, output, squareOutput) => ({ text, image, output, squareOutput });
 const gpt2Price = tokenPrice(5, 8, 30, 0.006);
 const gpt26Price = tokenPrice(5, 8, 30, 0.025);
@@ -18,19 +18,38 @@ const models = [
   { id: 'FLUX.2-pro', family: 'flux', route: 'flux-2-pro', price: { first: 0.03, extra: 0.015, ref: 0.015 }, note: 'Photorealism with multiple reference photos.' },
   { id: 'FLUX.2-flex', family: 'flux', route: 'flux-2-flex', price: { first: 0.05, extra: 0.05, ref: 0.05 }, note: 'Try complex edits and fine details.' },
   { id: 'FLUX.1-Kontext-pro', family: 'flux', route: 'flux-kontext-pro', maxImages: 1, price: { flat: 0.04 }, note: 'Single-photo edits only; no extra or product photos.' },
-  { id: 'FLUX-1.1-pro', family: 'flux', maxImages: 0, price: { flat: 0.04 }, note: 'Text-to-image only; cannot edit a client photo.' }
+  { id: 'FLUX-1.1-pro', family: 'flux', maxImages: 0, price: { flat: 0.04 }, note: 'Text-to-image only; cannot edit a client photo.' },
+  // Ideogram 4.6 & 4.5 accept up to 5 images (matching Pitlane's 5-image budget). Inputs are capped
+  // at 2K so phone photos never trigger 4K billing ($0.20-$0.60); Original scene routes to Precise Edit.
+  { id: 'Ideogram-4.6-Very-Low', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-6', quality: 'very_low', cap2k: true, price: { flat: 0.008 }, note: 'Cheapest Ideogram 4.6 drafts (up to 5 photos, 2K cap).' },
+  { id: 'Ideogram-4.6-Low', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-6', quality: 'low', cap2k: true, price: { flat: 0.03 }, note: 'Fast Ideogram 4.6 edits with reference photos (2K cap).' },
+  { id: 'Ideogram-4.6-Medium', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-6', quality: 'medium', cap2k: true, price: { flat: 0.06 }, note: 'Balanced Ideogram 4.6 finals with reference photos (2K cap).' },
+  { id: 'Ideogram-4.6-High', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-6', quality: 'high', cap2k: true, price: { flat: 0.22 }, note: 'Multi-candidate Ideogram 4.6 finals (expensive; opt-in via PITLANE_LAB_MODELS).' },
+  { id: 'Ideogram-4.5-Very-Low', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-5', quality: 'very_low', cap2k: true, price: { flat: 0.008 }, note: 'Ultra-low-cost Ideogram 4.5 drafts (up to 5 photos, 2K).' },
+  { id: 'Ideogram-4.5-Low', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-5', quality: 'low', cap2k: true, price: { flat: 0.03 }, note: 'Fast Ideogram 4.5 edits with reference photos (2K).' },
+  { id: 'Ideogram-4.5-Medium', family: 'ideogram', endpoint: 'generate', preciseEndpoint: 'precise-edit', route: 'ideogram-4-5', quality: 'medium', cap2k: true, price: { flat: 0.06 }, note: 'Balanced Ideogram 4.5 finals with reference photos (2K).' },
+  { id: 'Ideogram-4.0-Turbo', family: 'ideogram', endpoint: 'remix', route: 'ideogram-4', renderingSpeed: 'turbo', maxImages: 1, price: { flat: 0.03 }, note: 'Single-photo Ideogram 4.0 Turbo remix; no extra or product photos.' },
+  { id: 'Ideogram-4.0-Default', family: 'ideogram', endpoint: 'remix', route: 'ideogram-4', renderingSpeed: 'default', maxImages: 1, price: { flat: 0.06 }, note: 'Single-photo Ideogram 4.0 Default remix; no extra or product photos.' },
+  { id: 'Ideogram-3.0-Turbo', family: 'ideogram', endpoint: 'remix', route: 'ideogram-3', renderingSpeed: 'turbo', magicPromptOff: true, styleType: 'realistic', maxImages: 1, price: { flat: 0.03 }, note: 'Single-photo Ideogram 3.0 Turbo remix (realistic, magic_prompt off).' },
+  { id: 'Ideogram-3.0-Default', family: 'ideogram', endpoint: 'remix', route: 'ideogram-3', renderingSpeed: 'default', magicPromptOff: true, styleType: 'realistic', maxImages: 1, price: { flat: 0.06 }, note: 'Single-photo Ideogram 3.0 Default remix (realistic, magic_prompt off).' },
+  { id: 'Ideogram-3.0-Quality', family: 'ideogram', endpoint: 'remix', route: 'ideogram-3', renderingSpeed: 'quality', magicPromptOff: true, styleType: 'realistic', maxImages: 1, price: { flat: 0.09 }, note: 'Single-photo Ideogram 3.0 Quality remix; opt-in via PITLANE_LAB_MODELS.' },
+  { id: 'Ideogram-2a-Turbo', family: 'ideogram', endpoint: 'remix', route: 'ideogram-2a', renderingSpeed: 'turbo', magicPromptOff: true, styleType: 'realistic', maxImages: 1, price: { flat: 0.025 }, note: 'Legacy single-photo Ideogram 2a Turbo remix; opt-in via PITLANE_LAB_MODELS.' },
+  { id: 'P-Image-Ideogram', family: 'ideogram', maxImages: 0, price: { flat: 0.01 }, note: 'Text-to-image only; cannot edit a client photo.' }
 ];
 
 export const modelLabEnabled = process.env.PITLANE_MODEL_LAB === '1';
 const enabledModels = new Set((process.env.PITLANE_LAB_MODELS ?? '').split(',').map((id) => id.trim()));
 const maiResource = process.env.AZURE_MAI_RESOURCE?.trim();
+const ideogramKey = process.env.IDEOGRAM_API_KEY?.trim();
 const services = { mai: maiResource, flux: maiResource, gpt: process.env.AZURE_OPENAI_RESOURCE?.trim() };
 
 function available(model) {
-  return model.maxImages !== 0 && enabledModels.has(model.id) && /^[a-z0-9-]+$/i.test(services[model.family] ?? '');
+  if (model.maxImages === 0 || !enabledModels.has(model.id)) return false;
+  if (model.family === 'ideogram') return Boolean(ideogramKey);
+  return /^[a-z0-9-]+$/i.test(services[model.family] ?? '');
 }
 
-export const sharedImageModels = ['MAI-Image-2.7-Flash', 'MAI-Image-2.7', 'MAI-Image-2.6-Flash', 'MAI-Image-2.6',
+const sharedImageModels = ['MAI-Image-2.7-Flash', 'MAI-Image-2.7', 'MAI-Image-2.6-Flash', 'MAI-Image-2.6',
   'gpt-image-1-mini', 'gpt-image-1.5', 'gpt-image-2', 'gpt-image-2.5-flare', 'FLUX.2-pro', 'FLUX.2-flex'];
 
 export function modelLabCatalog(shared = false) {
@@ -47,6 +66,16 @@ export function sharedImageModel(id) {
 export function modelLabService(id) {
   const model = models.find((entry) => entry.id === id);
   if (!model || !available(model)) return null;
+  if (model.family === 'ideogram') {
+    const base = 'https://api.ideogram.ai/v2/image';
+    return {
+      ...model,
+      azure: false,
+      key: ideogramKey,
+      url: `${base}/${model.endpoint}/${model.route}`,
+      preciseUrl: model.preciseEndpoint ? `${base}/${model.preciseEndpoint}/${model.route}` : undefined
+    };
+  }
   const resource = services[model.family];
   const prefix = model.family === 'gpt' ? 'AZURE_OPENAI' : 'AZURE_MAI';
   const url = model.family === 'flux'
@@ -64,6 +93,42 @@ export async function fluxEditBody(model, prompt, photos) {
     edit[field] = Buffer.from(await photo.arrayBuffer()).toString('base64');
   }
   return JSON.stringify(edit);
+}
+
+const IDEOGRAM_MAX_PROMPT = 9800;
+
+export function ideogramEditRequest(service, prompt, photos, { primaryName = 'car', designs = [], products = [], detailFile, originalScene = false, negativePrompt = '' } = {}) {
+  const form = new FormData();
+  const text = String(prompt ?? '').trim();
+  form.set('prompt', text.length <= IDEOGRAM_MAX_PROMPT ? text : text.slice(0, IDEOGRAM_MAX_PROMPT).replace(/\s+\S*$/, '').trim());
+  form.set('num_images', '1');
+  const fileName = (photo, index) => {
+    const ext = (photo.type || 'image/png').split('/')[1] || 'png';
+    const base = index === 0 ? primaryName : designs.includes(photo) ? 'wheel-design' : products.includes(photo) ? 'product'
+      : photo === detailFile ? 'detail-references' : `reference-${index}`;
+    return `${base}.${ext}`;
+  };
+  if (service.preciseUrl && originalScene) {
+    form.append('image', photos[0], fileName(photos[0], 0));
+    photos.slice(1).forEach((photo, index) => form.append('reference_images', photo, fileName(photo, index + 1)));
+    if (service.quality) form.set('quality', service.quality);
+    return { url: service.preciseUrl, body: form };
+  }
+  if (service.endpoint === 'generate') {
+    form.set('magic_prompt', 'off');
+    form.set('size', 'source');
+    if (service.quality) form.set('quality', service.quality);
+    photos.forEach((photo, index) => form.append('images', photo, fileName(photo, index)));
+    return { url: service.url, body: form };
+  }
+  // Ideogram 4.0 / 3.0 / 2a Remix: single source image, preserve aspect ratio, keep car faithful.
+  form.append('image', photos[0], fileName(photos[0], 0));
+  form.set('image_weight', String(originalScene ? 80 : 70));
+  if (service.renderingSpeed) form.set('rendering_speed', service.renderingSpeed);
+  if (service.magicPromptOff) form.set('magic_prompt', 'off');
+  if (service.styleType) form.set('style_type', service.styleType);
+  if (negativePrompt && service.route === 'ideogram-3') form.set('negative_prompt', negativePrompt);
+  return { url: service.url, body: form };
 }
 
 function megapixels({ width, height }) {

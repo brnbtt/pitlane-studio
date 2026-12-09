@@ -4,6 +4,7 @@ import sharp from 'sharp';
 const portrait = await sharp(Buffer.from([255, 0, 0, 0, 0, 255]), {
   raw: { width: 1, height: 2, channels: 3 }
 }).png().toBuffer();
+const portraitJpeg = await sharp(portrait).jpeg().toBuffer();
 
 // Stand-in for the decision model and the car catalog, so tests never reach the network.
 // Answers use the option key whose description matches the wanted label, like Jev does.
@@ -93,6 +94,42 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       return Response.json({ modelos: [{ nome: 'RX-7 2.0 Turbo' }, { nome: 'MX-5 1.8' }, { nome: 'Mazda3 1.5' }] });
     }
     return new Response('not found', { status: 404 });
+  }
+
+  if (hostname === 'images.ideogram.fixture') {
+    if (headers?.['Api-Key'] || headers?.['api-key']) throw new Error('Api-Key must not be sent when downloading generated images');
+    const bytes = pathname.endsWith('.jpg') ? portraitJpeg : portrait;
+    return new Response(bytes, { status: 200, headers: { 'Content-Type': pathname.endsWith('.jpg') ? 'image/jpeg' : 'image/png' } });
+  }
+
+  if (hostname === 'api.ideogram.ai') {
+    const files = [...body.getAll('images'), ...body.getAll('image'), ...body.getAll('reference_images')]
+      .filter((entry) => typeof entry !== 'string');
+    const inputs = await Promise.all(files.map(async (file) => Buffer.from(await file.arrayBuffer())));
+    const images = await Promise.all(inputs.map(async (bytes) => {
+      const image = sharp(bytes);
+      const { width, height } = await image.metadata();
+      const center = await image.extract({ left: Math.floor(width / 2), top: Math.floor(height / 2), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+      return { color: center.toString('hex'), width, height };
+    }));
+    const fields = {};
+    for (const [key, value] of body.entries()) {
+      if (typeof value === 'string') fields[key] = value;
+    }
+    const fileFields = [...body.entries()].filter(([, value]) => typeof value !== 'string').map(([key]) => key);
+    process.send({ ideogram: true, images, fileFields, fields, headers, hostname, pathname });
+    return Response.json({
+      generation_kind: 'sampling',
+      generation_id: 'ideogram-fixture',
+      seed: 42,
+      data: [{
+        prompt: fields.prompt,
+        resolution: '1x2',
+        is_image_safe: true,
+        seed: 42,
+        url: 'https://images.ideogram.fixture/result.jpg'
+      }]
+    });
   }
 
   if (!['fixture.services.ai.azure.com', 'gpt-fixture.openai.azure.com'].includes(hostname)) throw new Error(`Unexpected endpoint: ${url}`);

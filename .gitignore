@@ -4,10 +4,3 @@
 node_modules/
 *.log
 .cache/
-# Car cutout files, written by `npm install` (scripts/vendor-cutout.mjs)
-public/mediapipe-vision.js
-public/mediapipe-vision-wasm.js
-public/mediapipe-vision.wasm
-public/car-segmenter.tflite
-public/car-outline.task
-public/*.part

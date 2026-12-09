@@ -15,7 +15,6 @@
     (() => {
       let stored;
       try { stored = localStorage.getItem('pitlane-theme'); } catch {}
-      // A stored choice wins; system (or nothing) follows the device.
       const dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     })();
@@ -33,27 +32,27 @@
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
     <symbol id="i-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></symbol>
-    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M12 2v20" stroke-dasharray="0"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M12 2v20"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/></symbol>
     <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 5 13.5h6l-1 8 8-11h-6Z"/></symbol>
     <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M10 3.5 11.6 8a3 3 0 0 0 1.9 1.9L18 11.5 13.5 13a3 3 0 0 0-1.9 1.9L10 19.5 8.4 15A3 3 0 0 0 6.5 13L2 11.5 6.5 10A3 3 0 0 0 8.4 8Z"/><path d="M18.5 2.5v4M16.5 4.5h4M19 16v3.5M17.25 17.75h3.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="1.75"/><path d="m4 18 5.5-5 4 3.5 2.5-2 4.5 3.5"/></symbol>
-    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 4v4.5H8M12 7.5V12l3 2"/></symbol>
     <symbol id="i-renders" viewBox="0 0 24 24"><rect x="3" y="5" width="15" height="12" rx="2"/><path d="M7 20h11a2 2 0 0 0 2-2V8"/><path d="m4 14 4-3.5 3 2.5 2.5-2 4.5 3.5"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/></symbol>
   </svg>
 
   <div class="app" id="app">
@@ -62,22 +61,16 @@
         <svg class="mark" viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg>
         <span>Pitlane Studio</span>
       </div>
-      <div class="build-title" hidden>
-        <p class="build-name" id="build-name">New build</p>
-      </div>
       <div class="history" role="group" aria-label="History">
         <button type="button" class="icon-button" id="undo" disabled title="Undo part change (Ctrl+Z)" aria-label="Undo part change"><svg class="icon"><use href="#i-undo"/></svg></button>
         <button type="button" class="icon-button" id="redo" disabled title="Redo part change (Ctrl+Shift+Z)" aria-label="Redo part change"><svg class="icon"><use href="#i-redo"/></svg></button>
         <button type="button" class="icon-button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history" title="Render history"><svg class="icon"><use href="#i-renders"/></svg></button>
+        <button type="button" class="ghost-button" id="start-fresh" disabled title="Clear all photos, mods, and renders to start from scratch"><svg class="icon"><use href="#i-reset"/></svg>Start from scratch</button>
       </div>
       <div class="topbar-end">
         <button type="button" class="ghost-button" id="present" title="Show the image full screen for the client"><svg class="icon"><use href="#i-present"/></svg>Present</button>
         <span class="divider" aria-hidden="true"></span>
-        <div class="segmented engine-mode" role="group" aria-label="Render engine">
-          <button type="button" data-engine="foundry" aria-pressed="true">Foundry</button>
-          <button type="button" data-engine="local" aria-pressed="false" title="Downloads about 13 GB on first use">Local</button>
-        </div>
-        <p class="engine-status" id="engine-status" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Checking Foundry…</span></p>
+        <p class="engine-status checking" id="engine-status" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span class="text-shimmer">Checking…</span></p>
         <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="true" title="Switch theme">
           <span class="visually-hidden" id="theme-label">Dark mode</span>
           <svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg>
@@ -102,17 +95,15 @@
         <div class="photo-links">
           <label for="photo" class="text-button" id="load-label" hidden>Replace all</label>
         </div>
-        <!-- The upload error sits under the grid that caused it, before the layout picker. -->
         <p id="photo-error" class="error photo-error" role="alert"></p>
-        <!-- Shown with two or more photos: the final uses the client's photos, or a 2×2 sheet where the model draws the missing angles. -->
         <fieldset class="final-views" id="final-views" disabled>
           <legend>Final layout</legend>
-          <div class="segmented small" role="radiogroup" aria-label="Photos in the final">
+          <div class="segmented small" role="radiogroup" aria-label="Photos in the render">
             <label><input type="radio" name="plan" value="photos" checked><span>Your photos</span></label>
             <label><input type="radio" name="plan" value="four"><span>Fill views</span></label>
             <label><input type="radio" name="plan" value="studio"><span>Studio views</span></label>
           </div>
-          <p class="muted" id="views-help"></p>
+          <p class="muted" id="original-scene-hint" hidden>Original photo edits your main photo in place.</p>
           <p class="plan-summary" id="panel-plan" role="status" hidden></p>
         </fieldset>
         <p id="layout-error" class="error photo-error" role="alert"></p>
@@ -127,7 +118,7 @@
           <span class="vehicle-art" id="vehicle-art" aria-hidden="true"></span>
           <div>
             <p class="vehicle-title" id="vehicle-title">No car loaded</p>
-            <span class="chip accent" id="vehicle-body" hidden></span>
+            <span id="vehicle-body" hidden></span>
           </div>
           <button type="button" class="vehicle-edit" id="vehicle-edit" aria-controls="vehicle-tools" aria-expanded="true" aria-label="Edit the car" title="Edit the car" hidden><svg class="icon pencil" aria-hidden="true"><use href="#i-pencil"/></svg><svg class="icon done" aria-hidden="true"><use href="#i-check"/></svg></button>
         </div>
@@ -138,11 +129,10 @@
             <input type="text" id="vehicle-name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="vehicle-options" placeholder="Search the FIPE catalog" autocomplete="off" spellcheck="false">
             <ul class="combo-list" id="vehicle-options" role="listbox" aria-label="Models of the detected make" hidden></ul>
           </div>
-          <datalist id="vehicle-models"></datalist>
           <div class="vehicle-detect" id="vehicle-detect" hidden>
             <div class="detect-actions">
-              <button type="button" class="button secondary" id="detect-vehicle"><svg class="icon"><use href="#i-scan"/></svg>Detect from photo</button>
-              <button type="button" class="button secondary" id="keep-photos" hidden>They are the same car</button>
+              <button type="button" class="button" id="detect-vehicle"><svg class="icon icon-idle" aria-hidden="true"><use href="#i-scan"/></svg><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="detect-vehicle-label">Detect from photo</span></button>
+              <button type="button" class="button" id="keep-photos" hidden>They are the same car</button>
             </div>
             <p class="help" id="vehicle-help" role="status"></p>
             <div class="vehicle-suggestions" id="vehicle-suggestions" hidden></div>
@@ -172,28 +162,42 @@
           <div class="segmented view-switch" role="group" aria-label="Image on screen">
             <button type="button" data-view="original" aria-pressed="true">Original</button>
             <button type="button" data-view="sources" aria-pressed="false" hidden>Source views</button>
-            <button type="button" data-view="preview" aria-pressed="false" disabled>AI preview</button>
-            <button type="button" data-view="sheet" aria-pressed="false" disabled>Final</button>
+            <button type="button" data-view="sheet" aria-pressed="false" disabled>Render</button>
           </div>
           <button type="button" class="view-pill" data-view="compare" aria-pressed="false" aria-label="Compare" disabled><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare</span></button>
         </div>
         <div class="view-stamp" id="view-stamp" hidden></div>
         <img id="vehicle" alt="" hidden>
         <div class="viewport-empty" id="viewport-empty">
-          <p><strong>Load the car photos</strong></p>
-          <p>Front 3/4 works best. Everything you render stays in this browser.</p>
+          <div class="empty-card">
+            <span class="empty-icon" aria-hidden="true"><svg class="icon"><use href="#i-upload"/></svg></span>
+            <p><strong>Load the car photos</strong></p>
+            <p>Drop up to 4 angles here or browse your files. Front 3/4 works best.</p>
+            <label for="photo" class="empty-cta"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Load photos</span></label>
+            <p class="empty-note">Everything you render stays in this browser.</p>
+          </div>
         </div>
-        <div class="source-views" id="source-views" role="group" aria-label="Source photos in final panel order" hidden></div>
+        <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+          <div class="drop-cue">
+            <svg class="icon"><use href="#i-upload"/></svg>
+            <span id="drop-cue-text">Drop car photos to load</span>
+          </div>
+        </div>
+        <div class="source-views" id="source-views" role="group" aria-label="Source photos in render panel order" hidden></div>
         <img id="before" alt="Original client car photo" hidden>
         <div class="compare" id="compare" hidden>
           <span class="compare-line" aria-hidden="true"><i><svg class="icon" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></svg></i></span>
           <span class="compare-tag before-tag" aria-hidden="true">Original</span>
-          <span class="compare-tag after-tag" aria-hidden="true">AI preview</span>
+          <span class="compare-tag after-tag" aria-hidden="true">Render</span>
           <input type="range" id="split" class="visually-hidden" min="0" max="100" step="0.5" value="50" aria-label="Compare the original photo with the render">
         </div>
         <div class="viewport-tools">
-          <button type="button" class="float-button" id="previous-preview" aria-pressed="false" hidden><svg class="icon"><use href="#i-history"/></svg>Previous preview</button>
-          <a id="download" class="float-button" download="pitlane-concept.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
+          <div class="zoom-pill" id="zoom-controls" role="group" aria-label="Image zoom" hidden>
+            <button type="button" id="zoom-out" title="Zoom out (-)" aria-label="Zoom out" disabled><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+            <button type="button" id="zoom-reset" title="Reset zoom (0)" aria-label="Reset zoom to 100%">100%</button>
+            <button type="button" id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
+          <a id="download" class="float-button" download="pitlane-studio-render.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
           <button type="button" class="float-button" id="fit" aria-pressed="false" hidden title="Fill the frame or fit the whole image">Fit</button>
           <button type="button" class="float-button square" id="fullscreen" title="Full screen" aria-label="Full screen"><svg class="icon"><use href="#i-fullscreen"/></svg></button>
         </div>
@@ -203,8 +207,8 @@
         <div class="panel-title">
           <h2 id="summary-title"><span class="inspection-dot" id="inspection-dot" hidden></span>Build summary <span class="muted" id="summary-empty">Stock — no parts fitted</span></h2>
           <div class="summary-actions">
-            <button type="button" class="link-button" id="copy-build" hidden><svg class="icon"><use href="#i-copy"/></svg><span>Copy</span></button>
-            <button type="button" class="link-button accent" id="summary-all" aria-expanded="false" hidden><span>View all</span><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+            <button type="button" class="link-button" id="copy-build" hidden><svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon icon-done" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button>
+            <button type="button" class="link-button" id="summary-all" aria-expanded="false" hidden><span>View all</span><svg class="icon"><use href="#i-chevron-right"/></svg></button>
           </div>
         </div>
         <ul class="build-summary" id="build-summary" aria-label="Fitted parts"></ul>
@@ -219,54 +223,33 @@
         </div>
         <fieldset id="options" aria-label="Car customizations"></fieldset>
         <div class="render-tools">
-          <section class="engine-panel" id="local-engine" aria-label="Local setup" hidden>
-            <p id="local-engine-message" class="muted" role="status"></p>
-            <div class="engine-progress" id="local-progress" hidden>
-              <progress id="local-download" aria-label="Local runtime and model downloads"></progress>
-              <p id="local-download-size" class="muted"></p>
-              <p id="local-catalog-progress" class="muted" role="status"></p>
-            </div>
-            <dl class="engine-models" id="local-models" hidden></dl>
-            <button type="button" class="button secondary" id="local-retry" hidden>Retry setup</button>
-          </section>
-          <section class="engine-panel" id="foundry-access" aria-label="Foundry access" hidden>
+          <section class="engine-panel" id="foundry-access" aria-label="Studio access" hidden>
             <p id="foundry-access-message" class="muted" role="status"></p>
             <p id="foundry-request-id" class="muted" hidden></p>
             <div class="engine-request" id="foundry-request" hidden>
               <label class="visually-hidden" for="foundry-name">Your name</label>
               <input type="text" id="foundry-name" placeholder="Your name" autocomplete="name" maxlength="60" required form="foundry-access-form">
-              <button type="submit" class="button secondary" id="foundry-send" form="foundry-access-form">Request access</button>
+              <button type="submit" class="button" id="foundry-send" form="foundry-access-form">Request access</button>
             </div>
             <p id="foundry-request-error" class="error" role="alert" hidden></p>
             <button type="button" class="text-button" id="foundry-refresh">Refresh access</button>
           </section>
-          <div class="render-state-row">
-            <p class="render-state" id="render-state"><i aria-hidden="true"></i><span id="render-state-text">Load a photo to start</span></p>
-            <button type="button" class="icon-button render-config" popovertarget="render-settings" aria-label="Render settings" title="Render settings"><svg class="icon"><use href="#i-gear"/></svg></button>
-          </div>
-          <div class="render-settings" id="render-settings" popover>
-            <label class="scene-toggle">
-              <span class="scene-text">
-                <strong>Keep original photo</strong>
-                <small>Edits only the parts, keeps the scene.</small>
-              </span>
-              <input type="checkbox" role="switch" id="scene-original" name="scene" value="original">
-            </label>
-          </div>
+          <p class="render-state" id="render-state"><i class="state-dot" aria-hidden="true"></i><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="render-state-text">Load a photo to start</span></p>
+          <fieldset class="scene-switch" id="scene-switch" aria-label="Render background">
+            <div class="segmented scene-mode" id="scene-mode" role="radiogroup" aria-label="Render background">
+              <label title="Places the car in a clean photo studio"><input type="radio" name="scene" value="studio" checked><span>Studio</span></label>
+              <label title="Keeps your exact photo and background, edits only the mods"><input type="radio" name="scene" value="original"><span>Original photo</span></label>
+            </div>
+          </fieldset>
           <div class="render-actions">
-            <button type="submit" id="render" value="preview" disabled>
-              <span class="label"><svg class="icon"><use href="#i-bolt"/></svg><span id="render-label">Quick preview</span></span>
-              <small>Fast model</small>
-            </button>
-            <button type="submit" id="render-sheet" value="sheet" disabled>
-              <span class="label"><svg class="icon"><use href="#i-sparkle"/></svg><span id="sheet-label">Generate final</span></span>
-              <small>High quality</small>
+            <button type="submit" id="render" value="sheet" disabled>
+              <span class="label"><svg class="icon icon-idle" aria-hidden="true"><use href="#i-sparkle"/></svg><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="render-label">Generate render</span></span>
             </button>
           </div>
           <div class="engine-progress render-progress" id="render-progress" hidden>
             <div class="render-progress-caption">
               <p id="render-progress-message" role="status"></p>
-              <p class="muted"><span id="render-progress-step" hidden></span><span id="render-elapsed"></span></p>
+              <p class="muted"><span id="render-elapsed"></span></p>
             </div>
             <progress id="render-progress-bar" aria-label="Image generation progress"></progress>
           </div>
@@ -286,8 +269,8 @@
     <p id="model-dialog-text"></p>
     <div class="dialog-choices" id="model-dialog-choices"></div>
     <div class="dialog-actions">
-      <button type="button" class="button secondary" id="model-dialog-skip">Not now</button>
-      <button type="button" class="button secondary" id="model-dialog-type">Type it myself</button>
+      <button type="button" class="button" id="model-dialog-skip">Not now</button>
+      <button type="button" class="button" id="model-dialog-type">Type it myself</button>
     </div>
   </dialog>
   <dialog class="dialog render-history-dialog" id="render-history" aria-labelledby="render-history-title">
@@ -310,8 +293,9 @@
       <a class="ghost-button" id="render-history-full" target="_blank" rel="noopener" hidden title="Open this render at full size in a new tab"><svg class="icon"><use href="#i-fullscreen"/></svg>Open full size</a>
       <button type="button" class="ghost-button" id="render-history-copy" hidden title="Copy this render and its build as one image, ready to paste"><svg class="icon"><use href="#i-copy"/></svg><span>Copy log</span></button>
       <button type="button" class="ghost-button" id="render-history-apply" hidden title="Put this render's build back in the studio"><svg class="icon"><use href="#i-swap"/></svg><span>Apply build</span></button>
-      <form method="dialog"><button type="submit" class="button secondary">Close</button></form>
+      <form method="dialog"><button type="submit" class="button">Close</button></form>
     </div>
   </dialog>
+  <div class="studio-toast" id="studio-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

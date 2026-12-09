@@ -1,14 +1,14 @@
 // Dev tools, loaded only by /dev.html; the normal design bay at / never loads this file.
-// - a DEV pill in the top bar: one button applies the build of the newest render in the history,
-//   and Models opens the Model lab when the server allows it;
-// - "Copy log": copies one image with the original, the preview and the final (when made) and the
-//   build written out, ready to paste into a chat (image only, so the chat keeps the picture).
+// - a DEV pill in the top bar: reuse the build of the newest render in history, preview the
+//   generating animation, and open the Model lab when the server allows it;
+// - "Copy log": copies one image with the original, the render, and the build written out, ready
+//   to paste into a chat (image only, so the chat keeps the picture).
 import { BODY_STYLES, categories } from './catalog.js';
 import { latestBuild } from './render-history.js';
 import { createGeneratingEffect } from './generating-effect.js';
 
 const byId = (id) => document.getElementById(id);
-// What the server said each render cost, keyed by view, for the DEV line and the Copy log.
+// What the server said the latest render cost, keyed by view, for the Model lab and Copy log.
 const lastRuns = new Map();
 // One line under the Model lab pickers: the last image render and the last decision run, side by side.
 const labSummary = { image: '', decision: '' };
@@ -58,7 +58,6 @@ function ensureDevStyles() {
       background: var(--card);
       color: var(--ink); font-size: .8125rem; white-space: nowrap;
     }
-    /* A branded tag, not muted text: solid accent, dark ink, the studio's P mark. */
     .dev-chip {
       display: inline-flex; align-items: center; gap: .35rem;
       height: 24px; padding: 0 .5rem; border-radius: 999px;
@@ -67,7 +66,6 @@ function ensureDevStyles() {
       letter-spacing: .04em; line-height: 1; text-transform: uppercase;
     }
     .dev-chip svg { width: 15px; height: 9px; fill: currentColor; }
-    /* The italic word sits a hair high in its line box; nudge only the word, never the mark. */
     .dev-word { display: inline-block; transform: translateY(0.5px); }
     .dev-sep { width: 1px; height: 16px; margin: 0 .1rem; background: var(--line); }
     .dev-action {
@@ -76,7 +74,6 @@ function ensureDevStyles() {
     }
     .dev-action:hover { background: var(--surface); }
     .dev-action[aria-expanded=true], .dev-action[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
-    /* The top bar has no room left at this width: hide the pill (and its lab) instead of overflowing. */
     @media (max-width: 1280px) {
       .dev-panel, #model-lab { display: none !important; }
     }
@@ -94,15 +91,14 @@ function addDevPanel() {
   panel.innerHTML = `
     <span class="dev-chip"><svg viewBox="0 0 36 20" aria-hidden="true"><path d="M7 2h5.5L6 18H.5zM17 2h5.5L16 18h-5.5zM27 2h5.5L26 18h-5.5z"/></svg><span class="dev-word">DEV</span></span>
     <span class="dev-sep" aria-hidden="true"></span>
-    <button type="button" class="dev-action" id="dev-last-build" title="Replace the current build with the newest one in the render history">Apply last build</button>
-    <button type="button" class="dev-action" id="dev-effect" aria-pressed="false" title="Play the generating effect on the picture without rendering">Effect</button>
+    <button type="button" class="dev-action" id="dev-last-build" title="Load the parts from your newest render in history">Reuse last build</button>
+    <button type="button" class="dev-action" id="dev-effect" aria-pressed="false" title="Preview the generating animation on the photo without rendering">Preview loading</button>
     <button type="button" class="dev-action" id="dev-models" aria-expanded="false" aria-controls="model-lab" hidden>Models</button>`;
-  // In the top bar, between the history buttons and the engine controls: out of the way of the
-  // build sheet and the render buttons.
   const topbar = document.querySelector('.topbar');
   const end = topbar?.querySelector('.topbar-end');
   if (topbar) topbar.insertBefore(panel, end);
   else document.body.append(panel);
+
   const lastBuild = byId('dev-last-build');
   lastBuild.addEventListener('click', async () => {
     lastBuild.disabled = true;
@@ -115,20 +111,23 @@ function addDevPanel() {
     lastBuild.disabled = false;
     if (!parts) {
       lastBuild.textContent = 'No build in history';
-      setTimeout(() => { lastBuild.textContent = 'Apply last build'; }, 2000);
+      setTimeout(() => { lastBuild.textContent = 'Reuse last build'; }, 2000);
       return;
     }
     applyBuild(parts, 'Last build');
-    lastBuild.textContent = 'Build applied';
-    setTimeout(() => { lastBuild.textContent = 'Apply last build'; }, 2000);
+    lastBuild.textContent = 'Build loaded';
+    setTimeout(() => { lastBuild.textContent = 'Reuse last build'; }, 2000);
   });
+
   // A second instance of the design bay's effect, so it can be judged without a render.
   const effect = createGeneratingEffect(byId('viewport'), byId('vehicle'));
   byId('dev-effect').addEventListener('click', (event) => {
     const on = event.currentTarget.getAttribute('aria-pressed') !== 'true';
     event.currentTarget.setAttribute('aria-pressed', String(on));
-    if (on) effect.start();
-    else effect.stop();
+    if (on) {
+      byId('zoom-reset')?.click();
+      effect.start();
+    } else effect.stop();
   });
 }
 
@@ -145,12 +144,11 @@ function showModelLab(lab) {
   const toggle = byId('dev-models');
   if (toggle) toggle.hidden = !allowed;
   if (!allowed) lab.hidden = true;
-  for (const id of ['lab-model-final', 'lab-model-preview', 'lab-quality-final']) {
+  for (const id of ['lab-model-final', 'lab-quality-final']) {
     lab.querySelector(`#${id}`).disabled = !allowed;
   }
   lab.querySelector('#lab-decision-model').disabled = !allowed || !labRecognition();
   lab.dispatchEvent(new Event('lab-access-change'));
-  lab.dispatchEvent(new Event('recognition-state-change'));
   labChanged();
 }
 
@@ -169,7 +167,10 @@ async function syncModelLab() {
 }
 
 function imagePrice({ family, price, generationOnly }) {
-  if (price.flat) return `$${price.flat.toFixed(2)} ${generationOnly ? 'per generation' : 'per edit'}`;
+  if (price.flat) {
+    const decimals = price.flat < 0.01 || Math.abs(price.flat * 100 - Math.round(price.flat * 100)) > 1e-6 ? 3 : 2;
+    return `$${price.flat.toFixed(decimals)} ${generationOnly ? 'per generation' : 'per edit'}`;
+  }
   if (price.first) return `~$${(price.first + price.ref).toFixed(3)} · 1 MP out + one 1 MP photo`;
   const quality = family === 'gpt' ? 'low, ' : '';
   return `~$${price.squareOutput.toFixed(4)} · ${quality}1024² output only`;
@@ -188,9 +189,8 @@ async function addModelLab() {
     'position:fixed', 'left:12px', 'top:64px', 'z-index:1001', 'width:380px', 'max-width:calc(100vw - 2rem)',
     'display:grid', 'gap:1rem', 'padding:1rem .7rem .75rem',
     'border:1px solid var(--line-strong)', 'border-radius:8px',
-    'background:var(--card)', 'box-shadow:var(--shadow)'
+    'background:var(--card)', 'box-shadow:0 12px 32px rgb(0 0 0 / 0.28)'
   ].join(';');
-  // The label sits on the border, like an outlined field: it is a legend cut into the frame.
   if (!byId('lab-field-styles')) {
     const style = document.createElement('style');
     style.id = 'lab-field-styles';
@@ -207,20 +207,17 @@ async function addModelLab() {
     document.head.append(style);
   }
   lab.innerHTML = `
-    <label class="lab-field" for="lab-model-final"><span>Final render model</span>
-      <select id="lab-model-final" aria-label="Final render model"></select></label>
-    <label class="lab-field" for="lab-quality-final"><span>Final quality</span>
-      <select id="lab-quality-final" aria-label="Final GPT quality"></select></label>
-    <label class="lab-field" for="lab-model-preview"><span>Preview model</span>
-      <select id="lab-model-preview" aria-label="Preview model"></select></label>
-    <label class="lab-field" for="lab-decision-model"><span>Vehicle decision model</span>
-      <select id="lab-decision-model" aria-label="Vehicle decision model"></select></label>
+    <label class="lab-field" for="lab-model-final"><span>Image model</span>
+      <select id="lab-model-final" aria-label="Image model"></select></label>
+    <label class="lab-field" for="lab-quality-final"><span>GPT quality</span>
+      <select id="lab-quality-final" aria-label="GPT quality"></select></label>
+    <label class="lab-field" for="lab-decision-model"><span>Car detection model</span>
+      <select id="lab-decision-model" aria-label="Car detection model"></select></label>
     <p class="help" id="lab-summary" aria-live="polite" hidden
        style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></p>`;
   document.body.append(lab);
-  // A select must never wrap its own option text: the chosen value stays on one line and is
-  // ellipsized, even where the platform renders the new customisable select.
   for (const select of lab.querySelectorAll('select')) select.style.whiteSpace = 'nowrap';
+
   const toggle = byId('dev-models');
   const closeLab = () => {
     lab.hidden = true;
@@ -229,14 +226,12 @@ async function addModelLab() {
   toggle?.addEventListener('click', () => {
     lab.hidden = !lab.hidden;
     if (!lab.hidden) {
-      // Open right under the Models button, wherever it sits in the top bar.
       const rect = toggle.getBoundingClientRect();
       lab.style.left = `${Math.max(8, Math.round(rect.left))}px`;
       lab.style.top = `${Math.round(rect.bottom + 8)}px`;
     }
     toggle.setAttribute('aria-expanded', String(!lab.hidden));
   });
-  // A press anywhere else closes the panel, so it never hangs over the studio.
   document.addEventListener('pointerdown', (event) => {
     if (lab.hidden || event.target.closest('#model-lab, #dev-models')) return;
     closeLab();
@@ -244,57 +239,36 @@ async function addModelLab() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !lab.hidden) closeLab();
   });
+
   const node = (id) => lab.querySelector(`#${id}`);
-  // Two pickers, because the studio renders twice with different jobs: the final is the deliverable
-  // and the preview is the fast sketch. Each starts on the studio default for its own button.
-  // Short labels: the picker's own label already says whether it is the final or the preview, so
-  // the option carries only the model and its price, and the full cost note moves to the tooltip.
-  // A long option would otherwise wrap inside the control.
-  // One entry per model, with the studio's own already selected: a "Default" row repeating the
-  // model name only added a second, identical line to the open list.
-  const fillModels = (select, fallback, which) => {
-    for (const model of config.models) {
-      const note = imagePrice(model);
-      const choice = new Option(`${model.id} · ${note.split(' · ')[0]}${model.available ? '' : ' · unavailable'}`, model.id);
-      choice.title = `${model.id} · ${note}${model.id === fallback ? ` · studio default for the ${which.toLowerCase()}` : ''}`;
-      choice.disabled = !model.available;
-      choice.dataset.family = model.family;
-      select.add(choice);
-    }
-    if ([...select.options].some((option) => option.value === fallback && !option.disabled)) select.value = fallback;
-    else select.selectedIndex = [...select.options].findIndex((option) => !option.disabled);
-  };
   const finalModel = node('lab-model-final');
-  const previewModel = node('lab-model-preview');
-  fillModels(finalModel, config.finalModel, 'Final');
-  fillModels(previewModel, config.previewModel, 'Preview');
-  // Quality is the GPT models' effort: more output tokens buy finer detail at a higher cost. MAI and
-  // FLUX have no such setting. Each button has its own, so the final's effort sits under the final
-  // model instead of under the preview.
-  // GPT quality buys output image tokens, so the cost tracks them: 272 at low, 1,056 at medium and
-  // 4,160 at high for a 1024² image, against the table's per-token output rate. The multiplier is
-  // those tokens over low, which is the part of the bill the quality changes; input tokens stay the
-  // same and add a fixed amount on top.
-  const fillQuality = (select, which) => {
-    for (const [value, tokens, label] of [['low', 272, 'cheapest'], ['medium', 1056, 'more detail'], ['high', 4160, 'most detail']]) {
-      const option = new Option(`${value} · ~${(tokens / 272).toFixed(tokens === 272 ? 0 : 1)}×`, value);
-      option.title = `${which} quality · ${label} · about ${tokens} output image tokens per 1024² image, ${(tokens / 272).toFixed(1)}× the low cost`;
-      select.add(option);
-    }
-    select.value = ['low', 'medium', 'high'].includes(config.imageQuality) ? config.imageQuality : 'low';
-  };
+  for (const model of config.models) {
+    const note = imagePrice(model);
+    const choice = new Option(`${model.id} · ${note.split(' · ')[0]}${model.available ? '' : ' · unavailable'}`, model.id);
+    choice.title = `${model.id} · ${note}${model.note ? ` · ${model.note}` : ''}${model.id === config.finalModel ? ' · studio default' : ''}`;
+    choice.disabled = !model.available;
+    choice.dataset.family = model.family;
+    finalModel.add(choice);
+  }
+  if ([...finalModel.options].some((option) => option.value === config.finalModel && !option.disabled)) finalModel.value = config.finalModel;
+  else finalModel.selectedIndex = [...finalModel.options].findIndex((option) => !option.disabled);
+
   const finalQuality = node('lab-quality-final');
-  fillQuality(finalQuality, 'Final');
-  // The preview is a sketch and always renders at the lowest quality, so it has no picker.
+  for (const [value, tokens, label] of [['low', 272, 'cheapest'], ['medium', 1056, 'more detail'], ['high', 4160, 'most detail']]) {
+    const option = new Option(`${value} · ~${(tokens / 272).toFixed(tokens === 272 ? 0 : 1)}×`, value);
+    option.title = `GPT quality · ${label} · about ${tokens} output image tokens per 1024² image, ${(tokens / 272).toFixed(1)}× the low cost`;
+    finalQuality.add(option);
+  }
+  finalQuality.value = ['low', 'medium', 'high'].includes(config.imageQuality) ? config.imageQuality : 'low';
+
   const syncQuality = () => {
     const family = finalModel.selectedOptions[0]?.dataset.family;
     finalQuality.disabled = !labAllowed() || Boolean(family && family !== 'gpt');
   };
-  for (const select of [finalModel, previewModel]) select.addEventListener('change', () => { syncQuality(); labChanged(); });
+  finalModel.addEventListener('change', () => { syncQuality(); labChanged(); });
   finalQuality.addEventListener('change', labChanged);
   lab.addEventListener('lab-access-change', syncQuality);
-  // The picks are remembered in this browser, so a dev changes a model once and keeps it without
-  // editing .env for every session. Only /dev.html renders honour them.
+
   const save = (key, select) => {
     try {
       if (select.value) localStorage.setItem(`pitlane.lab.${key}`, select.value);
@@ -307,14 +281,16 @@ async function addModelLab() {
       if (value && [...select.options].some((option) => option.value === value && !option.disabled)) select.value = value;
     } catch { /* private mode */ }
   };
-  // A quality saved for the preview by an older build is no longer used.
-  try { localStorage.removeItem('pitlane.lab.quality.preview'); } catch { /* private mode */ }
-  const saved = [['model.final', finalModel], ['quality.final', finalQuality], ['model.preview', previewModel]];
-  for (const [key, select] of saved) {
+  try {
+    localStorage.removeItem('pitlane.lab.quality.preview');
+    localStorage.removeItem('pitlane.lab.model.preview');
+  } catch { /* private mode */ }
+  for (const [key, select] of [['model.final', finalModel], ['quality.final', finalQuality]]) {
     restore(key, select);
     select.addEventListener('change', () => save(key, select));
   }
   syncQuality();
+
   const decision = node('lab-decision-model');
   decision.add(new Option(`Lab default · ${config.decisionModel}`, ''));
   for (const model of config.decisionModels) {
@@ -335,16 +311,16 @@ async function addModelLab() {
     } catch { /* private mode */ }
     labChanged();
   });
+
   lab.addEventListener('decision-run', ({ detail: result }) => {
     const stats = result.decisionLab;
-        const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
+    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
     const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)}s` : '';
     const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ${usd(stats.cost)}`) : '';
     labSummary.decision = `Dec ${outcome}${cost}${timing}`;
     paintLabSummary();
   });
-  // The studio dispatches this on the lab element itself for every render, so the image spend lands
-  // on the same line as the decision spend.
+
   lab.addEventListener('image-run', (event) => {
     const detail = event.detail;
     if (!detail?.headers) return;
@@ -356,15 +332,14 @@ async function addModelLab() {
       quality: detail.headers.get('X-Pitlane-Quality')
     };
     lastRuns.set(detail.output, run);
-    const price = run.cost === null || run.cost === undefined ? 'cost n/a'
-      : run.basis === 'local' ? 'local'
-        : `~$${Number(run.cost).toFixed(4)}`;
-    const label = (RENDER_LABELS[detail.output] ?? detail.output).toLowerCase();
-    labSummary.image = `Img ${label} ${price}${run.quality ? ` · ${run.quality}` : ''}${run.seconds ? ` · ${run.seconds}s` : ''}`;
+    const price = run.cost === null || run.cost === undefined ? 'cost n/a' : `~$${Number(run.cost).toFixed(4)}`;
+    labSummary.image = `Img ${price}${run.quality ? ` · ${run.quality}` : ''}${run.seconds ? ` · ${run.seconds}s` : ''}`;
     paintLabSummary();
   });
+
   showModelLab(lab);
 }
+
 // ---- Copy log ---------------------------------------------------------------------------
 
 const viewButton = (view) => document.querySelector(`#result-tools [data-view="${view}"]`);
@@ -379,33 +354,24 @@ function imageOf(view) {
   return src;
 }
 
-// Every render made so far: the preview and the final, in that order. The original is the
-// source sheet when the final was built from several photos.
+// Single render flow: the render (`sheet`) paired with the source sheet (if multi-view) or original photo.
 function pickViews() {
-  const renders = ['preview', 'sheet'].filter(available);
-  const original = renders.includes('sheet') && available('sources') ? 'sources' : 'original';
+  const renders = available('sheet') ? ['sheet'] : [];
+  const original = renders.length && available('sources') ? 'sources' : 'original';
   return { renders, original };
 }
 
-const RENDER_LABELS = { preview: 'PREVIEW', sheet: 'FINAL' };
-// The design bay lists the renders made with a build that has since changed.
+const RENDER_LABELS = { sheet: 'RENDER' };
 const earlierBuild = (view) => (byId('result-tools')?.dataset.outdated ?? '').split(' ').includes(view);
 
-// ---- Render cost -------------------------------------------------------------------------
-// The server prices each render from the model table (image-model-lab.js) and returns the result
-// in headers, so the dev page can show the real number instead of a guess. GPT models have no
-// per-image table: without token usage there is nothing to estimate and the line says so.
 const runLine = (output, run) => {
   const model = `${run.model || 'model unavailable'}${run.quality ? ` (${run.quality})` : ''}`;
   const seconds = run.seconds ? `${run.seconds} s` : '—';
-  const price = run.cost === null ? 'no usage returned'
-    : run.basis === 'local' ? 'local · no API charge'
-      : `~${usd(run.cost)}${run.basis === 'output-only' ? ' output only' : ''}`;
+  const price = run.cost === null || run.cost === undefined
+    ? 'no usage returned'
+    : `~${usd(run.cost)}${run.basis === 'output-only' ? ' output only' : ''}`;
   return `${RENDER_LABELS[output] ?? output.toUpperCase()} · ${model} · ${seconds} · ${price}`;
 };
-
-// The buttons show the number; the Copy log keeps it per render so two logs can be compared. The
-// image spend for the Model lab line is written by the listener inside the lab panel itself.
 
 function buildText(renders) {
   const form = byId('build');
@@ -420,16 +386,21 @@ function buildText(renders) {
   const body = BODY_STYLES.find(({ id }) => id === byId('body-style')?.value)?.label ?? 'n/a';
   const vehicle = byId('vehicle-name')?.value.trim() || '—';
   const photoCount = Math.max(1, document.querySelectorAll('.photo-tile').length);
+  const scene = document.querySelector('input[name=scene]:checked')?.value || 'studio';
   const plan = document.querySelector('input[name=plan]:checked')?.value;
-  const final = photoCount < 2 ? 'single photo' : plan === 'four' ? 'Four views' : 'Your photos';
+  const layout = scene === 'original' ? 'Original photo'
+    : photoCount < 2 ? 'Studio · single photo'
+      : plan === 'four' ? 'Studio · Fill views'
+        : plan === 'studio' ? 'Studio · Studio views'
+          : 'Studio · Your photos';
   const lines = [
     `Pitlane Studio log — ${new Date().toLocaleString()}`,
-    `Renders: ${renders.map((view) => (view === 'sheet' ? 'Final' : 'Preview')).join(' + ')} · Photos: ${photoCount} · Final mode: ${final}`,
+    `Photos: ${photoCount} · Mode: ${layout}`,
     `Body style: ${body} · Make and model: ${vehicle}`
   ];
   const panelPlan = byId('panel-plan');
   if (panelPlan && !panelPlan.hidden && panelPlan.textContent) lines.push(panelPlan.textContent);
-  if (renders.some(earlierBuild)) lines.push('Renders marked EARLIER BUILD were made before the build below was changed.');
+  if (renders.some(earlierBuild)) lines.push('Render marked EARLIER BUILD was made before the build below was changed.');
   lines.push('', 'Build:', ...(parts.length ? parts.map((line) => `- ${line}`) : ['- (stock)']));
   const costs = renders.map((view) => lastRuns.get(view)).filter(Boolean);
   if (costs.length) lines.push('', 'Cost:', ...renders.filter((view) => lastRuns.has(view)).map((view) => `- ${runLine(view, lastRuns.get(view))}`));
@@ -443,7 +414,6 @@ async function loadImage(src) {
   return image;
 }
 
-// Original and every render side by side, the build written underneath, on one PNG.
 async function composeLog(panels, text) {
   const images = await Promise.all(panels.map(({ src }) => loadImage(src)));
   const panelWidth = panels.length > 2 ? 800 : 960;
@@ -492,11 +462,7 @@ function copyLog(event) {
     ...renders.map((view) => ({ label: `${RENDER_LABELS[view]}${earlierBuild(view) ? ' · EARLIER BUILD' : ''}`, src: imageOf(view) }))
   ];
   const png = composeLog(panels, text);
-  // The clipboard write starts inside the click, with promises, so the browser keeps the permission.
-  // Image only: with a text copy alongside, chat inputs paste the text and drop the image.
-  // The build is already written on the image.
   navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(() => flash(button, 'Log copied'), async (error) => {
-    // Fallback: save the log image so it can still be dragged into the chat.
     console.warn('Copy log: clipboard failed, downloading instead', error);
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await png);
@@ -518,15 +484,14 @@ function addButtons() {
     const button = document.createElement('button');
     button.type = 'button';
     button.id = 'copy-log';
-    button.className = 'ghost-button';
+    button.className = 'float-button';
     button.textContent = 'Copy log';
-    button.title = 'Local only: copies the original, the preview and the final (when made) and the build as one image';
+    button.title = 'Local only: copies the original, the render, and the build as one image';
     button.addEventListener('click', copyLog);
     download.before(button);
   }
 }
 
-// app.js builds the menu on load; wait until the parts exist.
 const ready = () => document.querySelector('#options input[type=radio]');
 if (ready()) addButtons();
 else new MutationObserver((_, observer) => {

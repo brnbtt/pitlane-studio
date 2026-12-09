@@ -29,7 +29,9 @@ export function decisionService(id) {
   return { azure: false, protocol, deployment: id, url: openCodeUrl, key: openCodeKey };
 }
 
-export const vehicleRecognitionModel = process.env.VEHICLE_DECISION_MODEL?.trim() || 'jev-1.14';
+const requestedDecisionModel = process.env.VEHICLE_DECISION_MODEL?.trim();
+export const vehicleRecognitionModel = requestedDecisionModel
+  || (decisionService('jev-1.14') ? 'jev-1.14' : models.find(({ id }) => decisionService(id))?.id ?? 'jev-1.14');
 export const vehicleRecognitionConfigured = Boolean(decisionService(vehicleRecognitionModel));
 export const labDecisionModel = vehicleRecognitionConfigured
   ? vehicleRecognitionModel
@@ -61,7 +63,6 @@ export function decisionRequest({ protocol, deployment }, stateFor, questions, j
   }
   const luna = protocol === 'luna';
   const names = jpegs.map((_, index) => `Image ${index + 1}`);
-  if (protocol === 'ollama') return { model: deployment, state: stateFor(names), images, questions, keep_alive: 0 };
   const text = luna ? 'input_text' : 'text';
   const content = [{ type: text, text: JSON.stringify(stateFor(names)) }];
   images.forEach((base64, index) => {

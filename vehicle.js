@@ -397,14 +397,12 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
       headers,
       body: JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(service.protocol === 'ollama' ? 120_000 : 30_000)
+      signal: AbortSignal.timeout(30_000)
     });
   } catch {
-    if (service.protocol === 'ollama') throw new VehicleError(502, 'The local decision model did not respond. Try detecting again.');
     throw new VehicleError(502, 'Could not reach the decision model. Check the connection and try again.');
   }
   if (!response.ok) {
-    if (service.protocol === 'ollama') throw new VehicleError(502, `The local decision model could not read this photo set (HTTP ${response.status}).`);
     if (service.relay && [401, 403].includes(response.status)) throw new VehicleError(403, 'Foundry access changed. Check this workstation’s approval status.');
     if ([401, 403].includes(response.status)) {
       throw new VehicleError(502, service.azure
@@ -567,7 +565,7 @@ async function decisionHeaders(service) {
 
 // "Use my product": the body kit parts a product photo can be, keyed by the catalog's part ids.
 // Wheels are left out on purpose: the wheel product has its own card and never needs a guess.
-export const KIT_PART_CRITERIA = {
+const KIT_PART_CRITERIA = {
   front: 'A front lip, front splitter or chin spoiler that mounts along the bottom edge of the front bumper.',
   skirts: 'Side skirts or side sill extensions that run along the bottom of the car between the front and rear wheels.',
   diffuser: 'A rear diffuser: a panel with vertical fins or channels that mounts under the rear bumper.',
