@@ -67,14 +67,14 @@ test('a four-view plan applies from one photo to three, and rejects a repeated a
   assert.deepEqual(buildViewPlan(files, new Map([[files[0], 'side'], [files[1], 'side']])), { error: 'Give each photo a different angle.' });
 });
 
-test('each photo count offers its final layouts, the default first', () => {
+test('each photo count offers its final renders, the default first', () => {
   assert.deepEqual(finalModes(0), []);
-  assert.deepEqual(finalModes(1), ['photos', 'four'], 'one photo: the photo itself, four views only on request');
-  assert.deepEqual(finalModes(2), ['photos', 'four']);
-  assert.deepEqual(finalModes(3), ['four', 'photos'], 'three photos: complete the sheet with the missing angle');
-  assert.deepEqual(finalModes(4), ['photos', 'studio'], 'four photos: the photos, or studio views');
-  assert.deepEqual(finalModes(8), ['photos', 'studio'], 'larger photo sets still offer the four generated studio angles');
-  assert.deepEqual(finalModes(16), ['photos', 'studio']);
+  assert.deepEqual(finalModes(1), ['edit', 'single'], 'one photo: edit in place by default, or studio, no drawn angles');
+  assert.deepEqual(finalModes(2), ['edit', 'single', 'sheet'], 'two photos: edit in place by default, studio, or a two-panel sheet');
+  assert.deepEqual(finalModes(3), ['edit', 'single', 'sheet', 'shoot'], 'three photos: the sheet draws only the missing angle');
+  assert.deepEqual(finalModes(4), ['edit', 'single', 'sheet', 'shoot'], 'four photos: the sheet draws nothing');
+  assert.deepEqual(finalModes(8), ['edit', 'single', 'sheet', 'shoot']);
+  for (let count = 1; count <= 2; count += 1) assert.ok(!finalModes(count).includes('shoot'), 'a studio shoot needs three photos');
   const studio = studioViewPlan();
   assert.ok(studio.studio);
   assert.deepEqual(studio.panels.map(({ kind, angle }) => `${kind}:${angle.id}`), ['generate:front34', 'generate:side', 'generate:rear34', 'generate:front']);

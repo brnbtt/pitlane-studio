@@ -87,13 +87,17 @@ export function studioViewPlan() {
   return { studio: true, panels: STUDIO_ANGLES.map((id) => ({ kind: 'generate', angle: VIEW_ANGLES.find((angle) => angle.id === id), file: null })) };
 }
 
-// The final layouts offered for a photo count, the default first. `four` adds drawn angles next to
-// the photos; `studio` redraws every panel at the studio angles.
+// The final renders offered for a photo count, the default first. Each one means the same thing at
+// every count, and the model never invents more than one angle nobody photographed:
+// - `edit`: the main photo in its own scene, only the mods change;
+// - `single`: the main photo in the studio, the other photos as references;
+// - `sheet`: every photo in one studio sheet (three photos also draw the missing fourth angle);
+// - `shoot`: four studio angles redrawn from the photos, offered from three photos up.
 export function finalModes(count) {
   if (count <= 0) return [];
-  if (count <= 2) return ['photos', 'four'];
-  if (count === 3) return ['four', 'photos'];
-  return ['photos', 'studio'];
+  if (count === 1) return ['edit', 'single'];
+  if (count === 2) return ['edit', 'single', 'sheet'];
+  return ['edit', 'single', 'sheet', 'shoot'];
 }
 
 export const layoutColumns = (count) => count <= 1 ? 1 : Math.ceil(Math.sqrt(count));

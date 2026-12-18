@@ -419,7 +419,7 @@ input[type=file]:focus-visible + * {
   transition: background-color var(--dur-fast) var(--ease-snap), color var(--dur-fast) var(--ease-snap), transform var(--dur-fast) var(--ease-snap);
 }
 .segmented button:not(:disabled, [aria-pressed=true]):hover, .segmented label:not(:has(:checked)):hover { color: var(--ink); }
-.segmented button:not(:disabled):active, .segmented.small label:active, .scene-mode label:active { transition-duration: var(--dur-press); transform: scale(.97); }
+.segmented button:not(:disabled):active, .segmented.small label:active { transition-duration: var(--dur-press); transform: scale(.97); }
 .segmented button:disabled { opacity: .5; }
 .segmented [aria-pressed=true], .segmented label:has(:checked) { background: var(--card); color: var(--ink); }
 .segmented.small { display: flex; gap: 6px; padding: 0; background: none; }
@@ -665,7 +665,12 @@ input[type=file]:disabled ~ * .photo-add, .busy .photo-add { opacity: .6; pointe
 .final-views { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .final-views legend { float: left; margin-bottom: 8px; font-size: 14px; font-weight: 600; letter-spacing: -.015em; }
 .final-views legend + * { clear: both; }
-#original-scene-hint { line-height: 1.35; }
+.final-options { display: grid; gap: 6px; }
+.final-group-label { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .045em; text-transform: uppercase; }
+/* Each group is one row; the segmented row keeps its options equal width and on one line. */
+.final-group-label[hidden], .final-grid[hidden] { display: none; }
+.final-caption { margin: 0; font-size: 12.5px; line-height: 1.35; }
+.final-caption:empty { display: none; }
 .plan-summary { padding: 8px 10px; border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--radius-small); font-size: 13px; line-height: 1.4; animation: feed-in var(--dur-med) var(--ease-glide) both; }
 .plan-summary.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--ink); }
 .plan-summary.error { border-left-color: var(--error); color: var(--error); }
@@ -1399,22 +1404,12 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
 .render-progress { margin-top: 10px; }
 .render-progress-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 13px; }
 .render-state { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+.render-state[hidden] { display: none; }
 .render-state .state-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); transition: background-color var(--dur-med) var(--ease-snap); }
 .render-state.pending .state-dot { background: var(--warn); }
 .render-state.current .state-dot { background: var(--ok); }
 .render-state.busy .state-dot { display: none; }
 .render-state.busy .orbital { display: inline-block; color: var(--ink); }
-
-/* Always-visible scene mode switcher (Studio vs Original photo) with gliding pill thumb. */
-.scene-switch { margin-bottom: 10px; }
-.scene-mode { display: grid; grid-template-columns: 1fr 1fr; width: 100%; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--paper); }
-.scene-mode .seg-thumb { top: 3px; height: calc(100% - 6px); border-radius: 4px; background: var(--raised); box-shadow: 0 1px 3px rgb(0 0 0 / .24); }
-:root[data-theme=light] .scene-mode { background: var(--pill); }
-:root[data-theme=light] .scene-mode .seg-thumb { background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .14); }
-.scene-mode label { display: grid; place-items: center; min-height: 28px; padding: 4px 10px; border-radius: 4px; }
-.scene-mode label span { pointer-events: none; }
-.scene-switch:disabled .scene-mode { opacity: .55; }
-.scene-switch:disabled .scene-mode label { cursor: default; }
 
 /* Single full-width primary signal-blue Generate render action. */
 .render-actions { display: grid; }
@@ -1574,7 +1569,13 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
 }
 @media (max-width: 560px) {
   .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .divider, #present { display: none; }
+  .divider { display: none; }
+  /* Present stays available as an icon-only button; the collapsed text keeps its accessible name. */
+  #present { gap: 0; padding: 0 10px; font-size: 0; }
+  /* Touch targets grow on small screens; the desktop topbar stays at 32px. */
+  .topbar .icon-button, .topbar .theme-toggle { width: 40px; height: 40px; }
+  .topbar .ghost-button { height: 40px; }
+  .topbar .segmented button { min-height: 36px; }
   .topbar-end { gap: 6px; }
   .viewport:has(.source-views[data-rows="2"]:not([hidden])) { aspect-ratio: 4 / 5; }
   .view-switch button { padding: 0 9px; }

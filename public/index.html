@@ -97,13 +97,20 @@
         </div>
         <p id="photo-error" class="error photo-error" role="alert"></p>
         <fieldset class="final-views" id="final-views" disabled>
-          <legend>Final layout</legend>
-          <div class="segmented small" role="radiogroup" aria-label="Photos in the render">
-            <label><input type="radio" name="plan" value="photos" checked><span>Your photos</span></label>
-            <label><input type="radio" name="plan" value="four"><span>Fill views</span></label>
-            <label><input type="radio" name="plan" value="studio"><span>Studio views</span></label>
+          <legend>Final render</legend>
+          <div class="final-options" role="radiogroup" aria-label="Final render">
+            <p class="final-group-label" id="final-main-label">Single view</p>
+            <div class="segmented small final-grid" id="final-main" aria-labelledby="final-main-label">
+              <label><input type="radio" name="final" value="edit" checked><span>Edit photo</span></label>
+              <label><input type="radio" name="final" value="single"><span>Studio</span></label>
+            </div>
+            <p class="final-group-label" id="final-set-label">All views</p>
+            <div class="segmented small final-grid" id="final-set" aria-labelledby="final-set-label">
+              <label><input type="radio" name="final" value="sheet"><span>Sheet</span></label>
+              <label><input type="radio" name="final" value="shoot"><span>Studio shoot</span></label>
+            </div>
           </div>
-          <p class="muted" id="original-scene-hint" hidden>Original photo edits your main photo in place.</p>
+          <p class="muted final-caption" id="final-caption"></p>
           <p class="plan-summary" id="panel-plan" role="status" hidden></p>
         </fieldset>
         <p id="layout-error" class="error photo-error" role="alert"></p>
@@ -235,12 +242,6 @@
             <button type="button" class="text-button" id="foundry-refresh">Refresh access</button>
           </section>
           <p class="render-state" id="render-state"><i class="state-dot" aria-hidden="true"></i><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="render-state-text">Load a photo to start</span></p>
-          <fieldset class="scene-switch" id="scene-switch" aria-label="Render background">
-            <div class="segmented scene-mode" id="scene-mode" role="radiogroup" aria-label="Render background">
-              <label title="Places the car in a clean photo studio"><input type="radio" name="scene" value="studio" checked><span>Studio</span></label>
-              <label title="Keeps your exact photo and background, edits only the mods"><input type="radio" name="scene" value="original"><span>Original photo</span></label>
-            </div>
-          </fieldset>
           <div class="render-actions">
             <button type="submit" id="render" value="sheet" disabled>
               <span class="label"><svg class="icon icon-idle" aria-hidden="true"><use href="#i-sparkle"/></svg><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="render-label">Generate render</span></span>

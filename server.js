@@ -581,6 +581,26 @@ function gptSizeFor({ width, height, orientation } = {}) {
   return '1024x1024';
 }
 
+// A failed service call explains itself in the body. Keep the status and the reason, so a 502 says
+// whether it was a deployment, an unsupported size or a quota instead of a bare "unavailable".
+async function upstreamFailure(response) {
+  const raw = await response.text().catch(() => '');
+  let reason = '';
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    reason = parsed?.error?.message ?? parsed?.error ?? parsed?.message ?? '';
+  } catch { reason = ''; }
+  if (typeof reason !== 'string') reason = '';
+  return { status: response.status, reason: reason.replace(/\s+/g, ' ').trim().slice(0, 160), raw };
+}
+
+function upstreamError(name, { status, reason, raw }) {
+  console.error(`${name} failed (${status}):`, raw.slice(0, 300));
+  return reason
+    ? new RequestError(502, `${name} is unavailable (${status}): ${reason}`)
+    : new RequestError(502, `${name} is unavailable (${status}). Try again later.`);
+}
+
 async function renderInCloud({ service, prompt, negativePrompt, photos, model, primaryName, designs, products, detailFile, quality = imageQuality, size = 'auto', originalScene = false, readBuffer }) {
   let edit;
   let requestUrl = service.url;
@@ -635,7 +655,11 @@ async function renderInCloud({ service, prompt, negativePrompt, photos, model, p
           if (typeof reason === 'string' && reason && reason.length <= 200) throw new RequestError(422, `Ideogram declined the edit: ${reason}`);
           throw new RequestError(422, 'Ideogram declined the edit. Check the photo and selected model.');
         }
-        throw new RequestError(502, 'Ideogram is temporarily unavailable. Try again later.');
+        const rawReason = detail?.error?.message ?? detail?.error ?? detail?.message ?? detail?.detail;
+        const reason = typeof rawReason === 'string' ? rawReason.replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+        throw reason
+          ? new RequestError(502, `Ideogram is unavailable (${response.status}): ${reason}`)
+          : new RequestError(502, `Ideogram is unavailable (${response.status}). Try again later.`);
       }
       if (service.relay && [401, 403].includes(response.status)) throw new RequestError(403, 'Foundry access changed. Check this workstation’s approval status.');
       if (service.azure && [401, 403].includes(response.status)) {
@@ -650,7 +674,7 @@ async function renderInCloud({ service, prompt, negativePrompt, photos, model, p
         if (typeof reason === 'string' && reason && reason.length <= 200) throw new RequestError(422, `The image service declined the edit: ${reason}`);
         throw new RequestError(422, 'The image service declined the edit. Check the photo and configured model.');
       }
-      throw new RequestError(502, 'The image service is unavailable. Try again later.');
+      throw upstreamError('The image service', await upstreamFailure(response));
     }
     result = await response.json();
   } catch (error) {

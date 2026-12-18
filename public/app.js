@@ -45,7 +45,6 @@ const sourceViews = byId('source-views');
 const bodyStyle = byId('body-style');
 const vehicleName = byId('vehicle-name');
 const viewButtons = document.querySelectorAll('[data-view]');
-const sceneInputs = document.querySelectorAll('input[name="scene"]');
 const generatingEffect = createGeneratingEffect(viewport, vehicle);
 
 let photo;
@@ -102,7 +101,8 @@ let renderStarts = 0;
 
 const foundryLab = () => (engine.labAllowed ? byId('model-lab') : null);
 const recognitionAvailable = () => engine.recognition || Boolean(foundryLab() && engine.labRecognition);
-const isOriginalScene = () => build.elements.scene?.value === 'original';
+// Edit photo is the only final that keeps the photographed scene; every other final is a studio render.
+const isOriginalScene = () => planMode() === 'edit';
 
 // ---- Customize menu & profile drawings --------------------------------------------------
 
@@ -302,7 +302,6 @@ const chrome = createStageChrome({
   onFitChange: () => stageZoom.syncCompareAlignment()
 });
 chrome.initSegmentedIndicator(document.querySelector('.view-switch'));
-chrome.initSegmentedIndicator(byId('scene-mode'));
 
 const vehicleCombobox = createVehicleCombobox({
   input: vehicleName,
@@ -583,7 +582,9 @@ const buildSignature = () => [...options.querySelectorAll('input:checked')].map(
 
 const planKey = () => {
   const mode = planMode();
-  if (mode !== 'four' && mode !== 'fill') return mode;
+  // A three-photo sheet draws the missing angle, so the photo angles are part of the request and
+  // of what a render was made from.
+  if (!(mode === 'sheet' && photos.length === 3)) return mode;
   return `${mode}:${[photo, ...references].map((file) => angleChoice.get(file) ?? '').join(',')}`;
 };
 
@@ -598,6 +599,9 @@ const refreshView = () => { if (sourceUrl) showView(currentView); };
 function updateRenderState(changes) {
   const state = byId('render-state');
   const text = byId('render-state-text');
+  // The progress line and the render button already say the render is running; this line would
+  // be a third copy of the same sentence.
+  state.hidden = rendering;
   let mode = '';
   if (rendering) {
     mode = 'busy';
@@ -647,9 +651,7 @@ function updateControls(message) {
   }
   productUploads.setBusy(rendering);
   photoInput.disabled = byId('more-photos').disabled = busy;
-  byId('final-views').disabled = busy || !photos.length || originalScene;
-  byId('original-scene-hint').hidden = !originalScene;
-  byId('scene-switch').disabled = rendering;
+  byId('final-views').disabled = busy || !photos.length;
   for (const control of angleOptions.querySelectorAll('input, select, button')) control.disabled = busy;
   bodyStyle.disabled = vehicleName.disabled = rendering;
   byId('detect-vehicle').disabled = busy || detectingVehicle || !photo || !recognitionAvailable();
@@ -974,30 +976,46 @@ function releaseDetectedAngles(sent) {
   updateControls();
 }
 
-const planMode = () => document.querySelector('input[name=plan]:checked')?.value || 'photos';
-let planCount = 0;
+function planMode() {
+  return document.querySelector('input[name=final]:checked')?.value || 'edit';
+}
+
+const FINAL_CAPTIONS = {
+  edit: () => 'Keeps your main photo and its background. Only the mods change.',
+  single: (count) => count > 1 ? 'Your main photo in a clean studio. The other photos guide the details.' : 'Your photo in a clean studio.',
+  sheet: (count) => count === 3 ? 'Your three photos plus the missing angle, in one studio sheet.' : `Your ${count} photos in one studio sheet. Nothing is drawn.`,
+  shoot: () => 'A new four-angle studio shoot, redrawn from your photos.'
+};
+const finalCaption = (mode, count) => FINAL_CAPTIONS[mode]?.(count) ?? '';
 
 function syncPlanModes() {
   const modes = finalModes(Math.max(1, photos.length));
-  for (const input of document.querySelectorAll('input[name=plan]')) {
+  for (const input of document.querySelectorAll('input[name=final]')) {
     const offered = modes.includes(input.value);
     input.disabled = !offered;
     input.closest('label').hidden = !offered;
   }
-  document.querySelector('.final-views input[value=photos] + span').textContent = photos.length === 1 ? 'This photo' : 'Your photos';
-  if (photos.length !== planCount) {
-    planCount = photos.length;
-    if (modes.length) document.querySelector(`input[name=plan][value=${modes[0]}]`).checked = true;
-  } else if (!modes.includes(planMode()) && modes.length) {
-    document.querySelector(`input[name=plan][value=${modes[0]}]`).checked = true;
+  // The two rows split the choice by which photos appear; with one photo only the main row is
+  // offered, so its heading would just repeat the word "photo".
+  const mainOffered = modes.some((mode) => mode === 'edit' || mode === 'single');
+  const setOffered = modes.some((mode) => mode === 'sheet' || mode === 'shoot');
+  byId('final-main').hidden = !mainOffered;
+  byId('final-set').hidden = !setOffered;
+  for (const label of document.querySelectorAll('.final-group-label')) label.hidden = !(mainOffered && setOffered);
+  // Keep the chosen final while the new photo count still offers it; otherwise fall back to the
+  // default, which is Edit photo for every count.
+  if (!modes.includes(planMode()) && modes.length) {
+    document.querySelector(`input[name=final][value=${modes[0]}]`).checked = true;
   }
 }
 
 function viewPlan() {
   const mode = planMode();
   if (!finalModes(photos.length).includes(mode)) return null;
-  if (mode === 'studio') return studioViewPlan();
-  if (mode === 'four') {
+  if (mode === 'shoot') return studioViewPlan();
+  // A three-photo sheet keeps the three photographed angles and draws the missing one, so the
+  // sheet still has four panels. Two and four photos fill their sheet without drawing anything.
+  if (mode === 'sheet' && photos.length === 3) {
     const files = [photo, ...references];
     assignDefaultAngles(files, angleChoice, angleSent);
     return buildViewPlan(files, angleChoice, false);
@@ -1008,7 +1026,8 @@ function viewPlan() {
 const REAR_ANGLES = new Set(['rear', 'rear34']);
 function shownAngles(plan) {
   if (plan?.panels?.length) return plan.panels.map(({ angle }) => angle?.id).filter(Boolean);
-  const files = [photo, ...references].filter(Boolean);
+  // Only a sheet shows every photo; Edit photo and Studio show the main photo alone.
+  const files = (planMode() === 'sheet' ? [photo, ...references] : [photo]).filter(Boolean);
   if (!files.length) return null;
   assignDefaultAngles(files, angleChoice, angleSent);
   const chosen = files.map((file) => angleChoice.get(file)).filter(Boolean);
@@ -1016,10 +1035,9 @@ function shownAngles(plan) {
 }
 
 function sourcePanels(plan = viewPlan()) {
-  if (!photos.length || isOriginalScene()) return null;
-  if (plan?.error || plan?.studio) return null;
+  if (planMode() !== 'sheet' || photos.length < 2) return null;
+  if (plan?.error) return null;
   if (plan) return plan.panels;
-  if (photos.length < 2) return null;
   return [photo, ...references].map((file) => ({ file }));
 }
 
@@ -1063,11 +1081,10 @@ function showSourcePanels(panelsList) {
 
 function renderPanelPlan() {
   syncPlanModes();
-  const mode = planMode();
   const count = photos.length;
   const originalScene = isOriginalScene();
   const plan = originalScene ? null : viewPlan();
-  angleOptions.classList.toggle('four', !originalScene && mode === 'four' && Boolean(plan));
+  angleOptions.classList.toggle('four', !originalScene && Boolean(plan) && !plan.studio);
   assignDefaultAngles([photo, ...references].filter(Boolean), angleChoice, angleSent);
   for (const select of angleOptions.querySelectorAll('select')) {
     const file = photos[Number(select.dataset.file)];
@@ -1076,12 +1093,13 @@ function renderPanelPlan() {
   }
   const drawn = plan?.panels?.filter(({ kind }) => kind === 'generate').map(({ angle }) => angle.label) ?? [];
   const listed = drawn.length > 1 ? `${drawn.slice(0, -1).join(', ')} and ${drawn.at(-1)}` : drawn[0];
-  const fillNotice = `${listed} ${drawn.length > 1 ? 'are' : 'is'} generated by AI.${count === 1 ? ' Best with two or more photos.' : ''}`;
+  const fillNotice = `${listed} ${drawn.length > 1 ? 'are' : 'is'} generated by AI.`;
+  byId('final-caption').textContent = finalCaption(planMode(), count);
   const summary = byId('panel-plan');
   const notice = originalScene ? null
     : plan?.error ? ['error', plan.error]
-      : mode === 'four' && drawn.length ? ['warn', fillNotice]
-        : mode === 'studio' ? ['warn', 'All four views are generated by AI.']
+      : plan?.studio ? ['warn', 'All four views are generated by AI.']
+        : drawn.length ? ['warn', fillNotice]
           : null;
   summary.hidden = !notice;
   summary.textContent = notice?.[1] ?? '';
@@ -1248,13 +1266,9 @@ async function previewLayout({ show = false } = {}) {
   }
 }
 
-for (const input of document.querySelectorAll('input[name=plan]')) {
-  input.addEventListener('change', () => void previewLayout({ show: true }));
-}
-for (const input of sceneInputs) {
+for (const input of document.querySelectorAll('input[name=final]')) {
   input.addEventListener('change', () => {
-    chrome.syncSegmentedIndicators();
-    void previewLayout();
+    void previewLayout({ show: planMode() === 'sheet' });
     refreshView();
   });
 }
@@ -1545,10 +1559,8 @@ function startFromScratch() {
   byId('vehicle-help').classList.remove('error');
   // Reset products, parts, scene, layout plan, renders, inspection, and undo history.
   for (const { id } of groups) productUploads.resetGroupProducts(id);
-  const studioScene = document.querySelector('input[name=scene][value=studio]');
-  if (studioScene) studioScene.checked = true;
-  const photosPlan = document.querySelector('input[name=plan][value=photos]');
-  if (photosPlan) photosPlan.checked = true;
+  const defaultFinal = document.querySelector('input[name=final][value=edit]');
+  if (defaultFinal) defaultFinal.checked = true;
   restoreBuild(() => {
     for (const input of options.querySelectorAll('input[type=radio][value=original]')) input.checked = true;
     for (const box of options.querySelectorAll('input[type=checkbox]')) box.checked = false;

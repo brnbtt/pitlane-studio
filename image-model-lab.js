@@ -1,7 +1,9 @@
 // USD, Azure Global Standard list rates checked 2026-12-02 and Ideogram API v2 rates checked 2026-12-09.
 // Token rates are per million. Providers report usage inconsistently, so the picker also shows a labeled baseline.
 const tokenPrice = (text, image, output, squareOutput) => ({ text, image, output, squareOutput });
-const gpt2Price = tokenPrice(5, 8, 30, 0.006);
+// Square output is the low-quality 1024² benchmark: 272 output tokens at the per-token rate, so
+// the displayed low price and the quality multipliers (272/1056/4160 tokens) agree.
+const gpt2Price = tokenPrice(5, 8, 30, 0.0082);
 const gpt26Price = tokenPrice(5, 8, 30, 0.025);
 const models = [
   { id: 'MAI-Image-2.7-Flash', family: 'mai', price: tokenPrice(1.75, 2.5, 10, 0.0102), note: 'Fast iterations and paint variations.' },

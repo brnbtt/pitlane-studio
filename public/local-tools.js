@@ -386,13 +386,8 @@ function buildText(renders) {
   const body = BODY_STYLES.find(({ id }) => id === byId('body-style')?.value)?.label ?? 'n/a';
   const vehicle = byId('vehicle-name')?.value.trim() || '—';
   const photoCount = Math.max(1, document.querySelectorAll('.photo-tile').length);
-  const scene = document.querySelector('input[name=scene]:checked')?.value || 'studio';
-  const plan = document.querySelector('input[name=plan]:checked')?.value;
-  const layout = scene === 'original' ? 'Original photo'
-    : photoCount < 2 ? 'Studio · single photo'
-      : plan === 'four' ? 'Studio · Fill views'
-        : plan === 'studio' ? 'Studio · Studio views'
-          : 'Studio · Your photos';
+  const final = document.querySelector('input[name=final]:checked')?.value || 'single';
+  const layout = { edit: 'Edit photo', single: 'Studio', sheet: `Sheet (${photoCount} photos)`, shoot: 'Studio shoot' }[final] ?? final;
   const lines = [
     `Pitlane Studio log — ${new Date().toLocaleString()}`,
     `Photos: ${photoCount} · Mode: ${layout}`,
