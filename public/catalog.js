@@ -8,7 +8,7 @@ export const MAX_REFERENCE_PHOTOS = MAX_GPT_EDIT_IMAGES - 1;
 // The server keeps the wider MAX_REFERENCE_PHOTOS cap for the model's own input limit.
 export const MAX_CAR_PHOTOS = 4;
 export const MAX_DECISION_PHOTOS = 4;
-// Default input cap for MAI, FLUX through the relay, and the local runtime.
+// Default input cap for MAI, FLUX and Ideogram.
 export const MAX_EDIT_IMAGES = 5;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 // `background` fills the frame sent to the model (it matches the light-gray studio).
@@ -27,13 +27,13 @@ export const FOUR_VIEW_PANELS = ['Top left', 'Top right', 'Bottom left', 'Bottom
 
 // Body style anchors the car's identity in every view, especially in generated panels.
 // `auto` asks the model to read it from the photographs. `rear` says where a rear spoiler mounts:
-// on a trunk lid, or at the top of a tailgate that carries the rear glass.
+// on a trunk lid, over a pickup bed, or at the top of a tailgate that carries the rear glass.
 export const BODY_STYLES = [
   { id: 'auto', label: 'Detect from photos' },
   { id: 'hatchback', label: 'Hatchback', rear: 'tailgate', prompt: 'hatchback: a short rear overhang and a near-vertical tailgate that carries the rear glass, with no separate trunk' },
   { id: 'sedan', label: 'Sedan', rear: 'trunk', prompt: 'three-box sedan: a separate trunk lid below and behind the rear window' },
   { id: 'suv', label: 'SUV', rear: 'tailgate', prompt: 'SUV or crossover: a tall body, raised ground clearance and an upright tailgate' },
-  { id: 'pickup', label: 'Pickup', rear: 'trunk', prompt: 'pickup truck: a cab followed by an open cargo bed' },
+  { id: 'pickup', label: 'Pickup', rear: 'bed', prompt: 'pickup truck: a cab followed by an open cargo bed' },
   { id: 'coupe', label: 'Sport', rear: 'trunk', prompt: 'coupe: two doors and a low roof that slopes down to the rear' },
   { id: 'convertible', label: 'Convertible', rear: 'trunk', prompt: 'convertible: a folding roof, shown exactly as photographed, open or closed' },
   // Continue accepting the original API values while omitting them from the selector.
@@ -77,7 +77,7 @@ export const categories = [
       { id: 'orange', label: 'Papaya', brief: 'papaya orange', hex: '#f07930' },
       { id: 'green', label: 'Alpine', brief: 'alpine green', hex: '#366854' },
       { id: 'blue', label: 'Cobalt', brief: 'cobalt blue', hex: '#366ac6' },
-      { id: 'silver', label: 'Silver', brief: 'light silver', hex: '#bdc4cb' },
+      { id: 'silver', label: 'Silver', brief: 'light metallic silver', hex: '#bdc4cb' },
       { id: 'black', label: 'Carbon', brief: 'charcoal black', hex: '#303238' }
     ]
   },
@@ -96,7 +96,8 @@ export const categories = [
       { id: 'original', label: 'Original' },
       { id: 'stripes', label: 'Twin stripes' },
       { id: 'side', label: 'Side stripe' },
-      { id: 'roof', label: 'Black roof' }
+      // A folding roof has no fixed panel to wrap.
+      { id: 'roof', label: 'Black roof', bodies: ['sedan', 'coupe', 'hatchback', 'suv', 'pickup', 'wagon', 'van'] }
     ]
   },
   {

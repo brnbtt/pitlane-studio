@@ -6,7 +6,7 @@ import { compileIdeogram, IDEOGRAM_MAX_CHARS } from './profiles/ideogram.js';
 export { createBuildIR, loadSpecs, sanitizeVehicleName, validateSpecsCoverage } from './build-ir.js';
 export { IDEOGRAM_MAX_CHARS };
 
-const UNRESOLVED_TOKEN = /\{\{[^}]*\}\}|\{(?:brief|hex|label|absDelta|quote|index|imageRef|finish|finishOrOriginal|viewCount|sceneReflections)\}/;
+const UNRESOLVED_TOKEN = /\{\{[^}]*\}\}|\{(?:brief|hex|label|absDelta|quote|index|imageRef|finish|finishOrOriginal|centerCaps|kept|viewCount|sceneReflections)\}/;
 
 export function resolveProfile(service, { originalScene = false } = {}) {
   if (!service) return 'mai';

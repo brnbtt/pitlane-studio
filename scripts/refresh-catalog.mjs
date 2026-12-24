@@ -19,19 +19,27 @@ try {
 console.log(`Refreshing the FIPE catalog into ${catalogFilePath}`);
 
 let failed = 0;
+const missing = [];
 try {
   const snapshot = await fetchCatalogSnapshot({
     previous,
     onProgress: ({ index, total, make, models, error }) => {
       if (error) failed += 1;
-      const label = error ? `kept the previous list (${error.message})` : `${models} model names`;
+      const label = !error ? `${models} model names`
+        : models ? `kept the previous list (${error.message})`
+          : `left out, no previous list to keep (${error.message})`;
+      if (error && !models) missing.push(make.name);
       console.log(`[${String(index).padStart(3, ' ')}/${total}] ${make.name}: ${label}`);
     }
   });
   await mkdir(dirname(catalogFilePath), { recursive: true });
   await writeFile(catalogFilePath, JSON.stringify(snapshot, null, 1));
   const total = snapshot.makes.reduce((sum, make) => sum + make.models.length, 0);
-  console.log(`Saved ${snapshot.makes.length} makes and ${total} model names${failed ? ` (${failed} kept from the previous snapshot)` : ''}.`);
+  console.log(`Saved ${snapshot.makes.length} makes and ${total} model names${failed ? ` (${failed - missing.length} kept from the previous snapshot)` : ''}.`);
+  if (missing.length) {
+    console.error(`No models could be read for ${missing.join(', ')}. Run this again to add them.`);
+    process.exitCode = 1;
+  }
 } catch (error) {
   console.error(`Could not refresh the catalog: ${error.message}`);
   process.exitCode = 1;

@@ -15,25 +15,27 @@ export function createVehicleCombobox({
   const catalogModels = new Map();
 
   const reopenList = () => { if (document.activeElement === input) openList(); };
+  const readList = (path, field) => fetch(path).then(async (response) => {
+    const body = response.ok ? await response.json() : null;
+    if (!Array.isArray(body?.[field])) throw new Error('The car catalog did not answer.');
+    return body;
+  });
 
+  // A failed load leaves nothing behind, so the next focus or keystroke tries again.
   function loadCatalogMakes() {
     if (catalogMakeList || catalogMakesLoading) return;
     catalogMakesLoading = true;
-    fetch('/api/vehicle-makes')
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { catalogMakeList = Array.isArray(body?.makes) ? body.makes : []; })
-      .catch(() => { catalogMakeList = []; })
-      .finally(() => { catalogMakesLoading = false; reopenList(); });
+    readList('/api/vehicle-makes', 'makes')
+      .then(({ makes }) => { catalogMakeList = makes; catalogMakesLoading = false; reopenList(); })
+      .catch(() => { catalogMakesLoading = false; });
   }
 
   function loadCatalogModels(make) {
     if (catalogModels.has(make)) return;
     catalogModels.set(make, null);
-    fetch(`/api/vehicle-models?make=${encodeURIComponent(make)}`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { catalogModels.set(make, Array.isArray(body?.models) ? body.models.map((model) => `${body.make} ${model}`) : []); })
-      .catch(() => { catalogModels.set(make, []); })
-      .finally(reopenList);
+    readList(`/api/vehicle-models?make=${encodeURIComponent(make)}`, 'models')
+      .then((body) => { catalogModels.set(make, body.models.map((model) => `${body.make} ${model}`)); reopenList(); })
+      .catch(() => { catalogModels.delete(make); });
   }
 
   // The make the text starts with, longest name first ("Land Rover" before a shorter match).

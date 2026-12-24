@@ -66,10 +66,10 @@ const decodeModel = (value) => {
   }
 };
 
-export async function saveRender(blob, headers, { output, vehicle, parts }) {
+export async function saveRender(blob, headers, { output, final, vehicle, parts }) {
   const costBasis = headers.get('X-Pitlane-Cost-Basis');
   const record = {
-    blob, output, vehicle, parts, createdAt: Date.now(),
+    blob, output, final, vehicle, parts, createdAt: Date.now(),
     model: decodeModel(headers.get('X-Pitlane-Model')),
     seconds: headers.get('X-Pitlane-Seconds'),
     cost: headers.get('X-Pitlane-Cost-Usd'),
@@ -115,9 +115,10 @@ function clearImage() {
   imageUrl = undefined;
 }
 
-const typeLabel = (record) => (record.output === 'sheet' || record.output === 'final')
+const FINAL_LABELS = { edit: 'Edit photo', single: 'Studio', sheet: 'Sheet', shoot: 'Studio shoot' };
+const typeLabel = (record) => FINAL_LABELS[record.final] ?? ((record.output === 'sheet' || record.output === 'final')
   ? 'Final'
-  : record.output === 'preview' ? 'Preview' : 'Render';
+  : record.output === 'preview' ? 'Preview' : 'Render');
 
 // The parts as the client reads them. A record stores the chosen values; the labels come from the
 // catalog. Renders saved before that keep their plain text, and one older still has neither, which
@@ -282,7 +283,7 @@ function showEntry() {
   openFrame.href = imageUrl;
   fullSize.href = imageUrl;
   download.href = imageUrl;
-  download.download = `pitlane-${typeLabel(record).toLowerCase()}-${record.id}.png`;
+  download.download = `pitlane-${typeLabel(record).toLowerCase().replaceAll(' ', '-')}-${record.id}.png`;
 }
 
 async function refreshHistory() {
@@ -301,7 +302,7 @@ async function refreshHistory() {
     else if (records.some(({ id: key }) => String(key) === selected)) picker.value = selected;
     selectNewest = false;
     showEntry();
-    status.textContent = records.length ? 'Saved in this browser.' : 'No renders saved yet. Generate a preview or final to start your history.';
+    status.textContent = records.length ? 'Saved in this browser.' : 'No renders saved yet. Generate a render to start your history.';
   } catch {
     if (id !== refreshId) return;
     status.textContent = 'Could not open render history in this browser.';
@@ -348,8 +349,13 @@ copyButton.addEventListener('click', async () => {
     flash(copyButton, 'Log copied');
   } catch {
     // Clipboard blocked: save the same image so it can be dragged into the chat.
+    const saved = await png.catch(() => null);
+    if (!saved) {
+      flash(copyButton, 'Could not copy');
+      return;
+    }
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(await png);
+    link.href = URL.createObjectURL(saved);
     link.download = `pitlane-log-${record.id}.png`;
     link.click();
     URL.revokeObjectURL(link.href);
@@ -363,15 +369,11 @@ applyButton.addEventListener('click', () => {
     flash(applyButton, 'No build saved');
     return;
   }
-  // The studio answers by marking the detail, so a page still running older code says so instead of
-  // closing the dialog as if the build had been applied.
-  const detail = { parts, applied: false };
+  // The studio answers by marking the detail: a render in progress blocks it, and a part the catalog
+  // no longer has leaves the build incomplete.
+  const detail = { parts, result: '' };
   document.dispatchEvent(new CustomEvent('history-apply-build', { detail }));
-  if (!detail.applied) {
-    flash(applyButton, 'Reload the page');
-    return;
-  }
-  flash(applyButton, 'Build applied');
+  flash(applyButton, { applied: 'Build applied', partial: 'Applied in part', busy: 'Wait for the render' }[detail.result] ?? 'Reload the page');
 });
 // Clearing is the one action here that throws work away, so it takes two presses: the first arms
 // it, the second inside the flash's 2 s deletes every saved render in this browser. The two

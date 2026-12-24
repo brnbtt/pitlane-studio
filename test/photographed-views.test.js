@@ -516,7 +516,9 @@ test('the decision call also reads the camera angle of every photo', async () =>
     // The relay takes at most four questions per call, so the angles get a call of their own, last.
     for (const { decision } of messages) assert.ok(Object.keys(decision.questions).length <= 4, 'four questions or fewer per call');
     const { questions } = messages[2].decision;
-    assert.deepEqual(Object.keys(questions), ['angle_0', 'angle_1']);
+    // With two photos the plates did not fit the first call, so they join the angles.
+    assert.deepEqual(Object.keys(questions), ['angle_0', 'angle_1', 'plates', 'sills']);
+    assert.deepEqual(Object.keys(messages[1].decision.questions), ['model', 'roof', 'tint', 'mirrors'], 'the roof, the film and the trim ride along with the model');
     assert.match(questions.angle_1.instructions, /photos\[1\]/);
     assert.ok(Object.keys(questions.angle_0.criteria).includes('rear'), 'the catalog angles travel as choice options');
     // The criteria describe what a real photo looks like, not the view the renderer must draw.
@@ -674,15 +676,17 @@ test('a single-photo GPT final keeps the photo shape instead of a letterboxed 16
     const result = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
     return { edit, result };
   };
-  // A 3:2 landscape photo goes as it is, with the matching 3:2 output size.
+  // A 3:2 landscape photo goes as it is, with an output size of the same shape.
   const landscape = await send(300, 200);
   assert.deepEqual([landscape.edit.images[0].width, landscape.edit.images[0].height], [300, 200]);
   assert.equal(landscape.edit.size, '1536x1024');
-  assert.ok(landscape.edit.prompt.includes('Edit Image 1 in place'));
+  assert.ok(landscape.edit.prompt.includes('one clean studio photo matching Image 1'), 'one photo is not described as a sheet');
   assert.deepEqual([landscape.result.width, landscape.result.height], [1, 2], 'the download keeps the provider aspect ratio without black bars');
-  // Portrait and square photos pick their own sizes.
+  // Any other shape gets its own size, in multiples of 16, instead of the nearest of three.
   assert.equal((await send(200, 300)).edit.size, '1024x1536');
-  assert.equal((await send(200, 200)).edit.size, '1024x1024');
+  assert.equal((await send(200, 200)).edit.size, '1248x1248');
+  assert.equal((await send(400, 300)).edit.size, '1456x1088');
+  assert.equal((await send(1600, 900)).edit.size, '1680x944');
   // A preview is not a final: its size stays automatic.
   const form = buildForm('preview');
   form.set('image-model', 'gpt-image-2.5-flare');
@@ -748,6 +752,7 @@ test('the photo check flags a set with different cars and reports the plates', a
   assert.equal(result.plates, 'none');
   assert.equal(result.roof, 'body');
   assert.equal(result.tint, 'dark');
+  assert.deepEqual([result.mirrors, result.sills], ['black', 'body'], 'a small set has room to ask about the trim');
 });
 
 test('a single photo is one car and still answers the plate question', async () => {
@@ -844,7 +849,8 @@ test('a detail reference does not turn a single photo into a second camera angle
     { color: 'ff0000', width: 12, height: 18 },
     { color: '00ff00', width: 12, height: 18 }
   ]);
-  assert.match(edit.prompt, /exact 1 photographed view/);
+  assert.match(edit.prompt, /one clean studio photo matching Image 1/);
+  assert.doesNotMatch(edit.prompt, /photographed view\(s\)/, 'a single photo is not a sheet');
 });
 
 test('the first input for a multi-view final is the studio-selected composition', async () => {
@@ -885,14 +891,46 @@ test('the render check names the defects and the fix wording follows them', asyn
   const form = new FormData();
   form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'render.png');
   form.set('build', 'Body color Rosso, Rear spoiler Wing');
+  form.set('final', 'single');
+  assert.equal(await failure(await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form })),
+    '400 Send the photo or source sheet the render was made from.');
+  form.set('source', new Blob([await png('blue')], { type: 'image/png' }), 'car.png');
   // The plate rule comes from the photo check: no plate means any plate is a defect.
   form.set('plates', 'none');
   // The check makes its own decision call: take that IPC message, or it answers for the next render.
   const checked = once(server, 'message');
   const response = await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form });
-  await checked;
+  const [{ decision }] = await checked;
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).issues, ['plate'], 'only the defect the model is sure about is reported');
+  // The questions compare two images, so both travel, with the build inside the question: the relay
+  // refuses any other state next to `photos`, and any question over 2,000 characters.
+  assert.deepEqual(Object.keys(decision.state), ['market', 'photos']);
+  assert.equal(decision.state.photos.length, 2);
+  assert.deepEqual(Object.keys(decision.questions), ['parts', 'extra', 'frame', 'plate']);
+  assert.match(decision.questions.parts.instructions, /Body color Rosso, Rear spoiler Wing/);
+  assert.match(decision.questions.extra.instructions, /new background, floor, lighting and reflections are intended/);
+
+  const questionsFor = async (final, plates) => {
+    form.set('final', final);
+    form.set('build', 'Body color Rosso, '.repeat(200));
+    if (plates) form.set('plates', plates);
+    else form.delete('plates');
+    const asked = once(server, 'message');
+    assert.equal((await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form })).status, 200);
+    const { questions } = (await asked)[0].decision;
+    for (const { instructions } of Object.values(questions)) assert.ok(instructions.length <= 2000, `${instructions.length} characters`);
+    return questions;
+  };
+  const edited = await questionsFor('edit', 'both');
+  assert.match(edited.plate.instructions, /exactly as photographed/, 'an edited photo keeps its own plates');
+  assert.doesNotMatch(JSON.stringify(edited), /PITLANE|studio/i, 'an edited photo has no studio and no PITLANE plate');
+  const shoot = await questionsFor('shoot', 'rear');
+  assert.equal(shoot.frame, undefined, 'a new shoot has no framing to compare');
+  assert.match(shoot.plate.instructions, /PITLANE plate on the rear bumper/);
+  assert.equal((await questionsFor('sheet')).plate, undefined, 'unknown plates are not judged in a studio render');
+  form.set('final', 'poster');
+  assert.equal(await failure(await fetch(new URL('/api/verify-render', url), { method: 'POST', body: form })), '400 Choose a valid final render.');
   const { edit } = await captureRender([['photo', 'red']], 'sheet', [], { paint: 'blue', plates: 'both', fixes: 'plate,wheels' });
   assert.ok(edit.prompt.includes('Corrections:'));
   assert.ok(edit.prompt.includes("'PITLANE'"));
@@ -957,7 +995,7 @@ test('Ideogram models appear in the lab, route to v2 endpoints with cost-efficie
   assert.deepEqual(edit.fileFields, ['image', 'reference_images']);
   assert.equal(response.headers.get('x-pitlane-cost-usd'), '0.06000');
   const origMeta = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
-  assert.deepEqual([origMeta.width, origMeta.height], [24, 16]);
+  assert.deepEqual([origMeta.width, origMeta.height], [1, 2], 'a result in another shape is never stretched onto the photo');
 
   // Ideogram 3.0 Remix uses turbo, realistic style, magic_prompt=off, high car-preserving image_weight, and enforces single image.
   const remix3 = buildForm('preview');
@@ -1005,6 +1043,91 @@ test('Ideogram 4.6 caps oversized photos to 2K so phone uploads never trigger 4K
   assert.equal(response.status, 200);
   const [edit] = await sent;
   assert.deepEqual([edit.images[0].width, edit.images[0].height], [2048, 2048], 'input sent to Ideogram is capped at 2K');
-  const result = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
-  assert.deepEqual([result.width, result.height], [2400, 2400], 'Original scene still restores the original photo dimensions');
+});
+
+test('an edited photo snaps to the photo ratio at the model resolution, and is never stretched', async () => {
+  const edited = async (photo, result) => {
+    const form = buildForm('sheet', { scene: 'original', vehicle: `Result ${result.join('x')}` });
+    form.set('image-model', 'gpt-image-2.5-flare');
+    form.set('photo', new Blob([await png('red', ...photo)], { type: 'image/png' }), 'car.png');
+    const sent = once(server, 'message');
+    const response = await fetch(new URL('/api/dev/render', url), { method: 'POST', body: form });
+    assert.equal(response.status, 200);
+    await sent;
+    const { width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    return [width, height];
+  };
+  assert.deepEqual(await edited([4000, 3000], [1456, 1088]), [1456, 1092], 'a few pixels of drift are corrected');
+  assert.deepEqual(await edited([4000, 3000], [1536, 1024]), [1536, 1024], 'a 3:2 result of a 4:3 photo keeps its own shape');
+  assert.deepEqual(await edited([600, 400], [1536, 1024]), [1536, 1024], 'a small photo does not shrink the render');
+});
+
+test('GPT sheets ask for a 16:9 canvas and name the panels they really have', async () => {
+  const form = buildForm('sheet');
+  form.set('image-model', 'gpt-image-2.5-flare');
+  for (const field of ['photo', 'angle', 'layout']) form.append(field, new Blob([await png('red')], { type: 'image/png' }), 'car.png');
+  const sent = once(server, 'message');
+  assert.equal((await fetch(new URL('/api/dev/render', url), { method: 'POST', body: form })).status, 200);
+  const [edit] = await sent;
+  assert.equal(edit.size, '1536x864');
+  assert.match(edit.prompt, /Source sheet with 2 photographed panels/);
+  assert.doesNotMatch(edit.prompt, /2×2/);
+});
+
+test('every photo goes out upright and without its camera and GPS tags', async () => {
+  const photo = async (orientation) => {
+    const image = sharp({ create: { width: 40, height: 30, channels: 3, background: 'red' } }).jpeg()
+      .withExif({ IFD0: { Make: 'Phone' }, IFD3: { GPSLatitudeRef: 'S' } });
+    return new Blob([await (orientation ? image.withMetadata({ orientation }) : image).toBuffer()], { type: 'image/jpeg' });
+  };
+  const form = buildForm('sheet', { paint: 'original', 'product-part': 'wheels' });
+  form.set('photo', await photo(), 'car.jpg');
+  form.append('reference', await photo(6), 'side.jpg');
+  form.append('product', await photo(6), 'wheel.jpg');
+  const sent = once(server, 'message');
+  assert.equal((await fetch(url, { method: 'POST', body: form })).status, 200);
+  const [edit] = await sent;
+  assert.deepEqual(edit.tags, Array(3).fill({ exif: false, iptc: false, orientation: 1 }));
+  assert.deepEqual(edit.images.map(({ width, height }) => [width, height]), [[40, 30], [30, 40], [30, 40]]);
+  assert.match(edit.prompt, /Image 3: Client product photo for wheels/, 'a rotated product keeps its role');
+});
+
+test('padded and IPTC-only JPEG tags are stripped too', async () => {
+  const tagged = await sharp({ create: { width: 40, height: 30, channels: 3, background: 'red' } }).jpeg().withExif({ IFD0: { Make: 'Phone' } }).toBuffer();
+  const plain = await sharp({ create: { width: 40, height: 30, channels: 3, background: 'red' } }).jpeg().toBuffer();
+  const exifAt = tagged.indexOf(Buffer.from([0xff, 0xe1]));
+  const padded = Buffer.concat([tagged.subarray(0, exifAt), Buffer.from([0xff, 0xff]), tagged.subarray(exifAt)]);
+  const record = Buffer.from([0x1c, 2, 90, 0, 4, ...Buffer.from('City')]);
+  const resource = Buffer.concat([Buffer.from('Photoshop 3.0\0' + '8BIM', 'latin1'), Buffer.from([4, 4, 0, 0, 0, 0, 0, record.length]), record, Buffer.alloc(record.length % 2)]);
+  const iptc = Buffer.concat([plain.subarray(0, 2), Buffer.from([0xff, 0xed, 0, resource.length + 2]), resource, plain.subarray(2)]);
+  assert.ok((await sharp(padded).metadata()).exif && (await sharp(iptc).metadata()).iptc, 'the samples carry tags');
+  const form = buildForm('sheet');
+  form.set('photo', new Blob([padded], { type: 'image/jpeg' }), 'car.jpg');
+  form.append('reference', new Blob([iptc], { type: 'image/jpeg' }), 'side.jpg');
+  const sent = once(server, 'message');
+  assert.equal((await fetch(url, { method: 'POST', body: form })).status, 200);
+  assert.deepEqual((await sent)[0].tags, Array(2).fill({ exif: false, iptc: false, orientation: 1 }));
+});
+
+test('a diffuser product no straight front view can show is not sent', async () => {
+  const form = buildForm('sheet', { 'product-part': 'diffuser', 'rear-visible': 'off', 'front-only': 'on' });
+  form.set('photo', new Blob([await png('red')], { type: 'image/png' }), 'car.png');
+  form.set('product', new Blob([await png('blue')], { type: 'image/png' }), 'diffuser.png');
+  const sent = once(server, 'message');
+  assert.equal((await fetch(url, { method: 'POST', body: form })).status, 200);
+  const [edit] = await sent;
+  assert.equal(edit.images.length, 1);
+  assert.doesNotMatch(edit.prompt, /diffuser \(product|product.*diffuser/i);
+});
+
+test('an address that is not a URL gets a plain 400', async () => {
+  const status = await new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: url.port, path: '//', headers: { Host: url.host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(status, 400);
 });

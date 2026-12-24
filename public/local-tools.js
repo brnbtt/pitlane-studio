@@ -251,7 +251,11 @@ async function addModelLab() {
     finalModel.add(choice);
   }
   if ([...finalModel.options].some((option) => option.value === config.finalModel && !option.disabled)) finalModel.value = config.finalModel;
-  else finalModel.selectedIndex = [...finalModel.options].findIndex((option) => !option.disabled);
+  else {
+    // With no lab model configured, the studio's own model still renders here.
+    if ([...finalModel.options].every((option) => option.disabled)) finalModel.add(new Option(`Studio default · ${config.finalModel}`, ''), 0);
+    finalModel.selectedIndex = [...finalModel.options].findIndex((option) => !option.disabled);
+  }
 
   const finalQuality = node('lab-quality-final');
   for (const [value, tokens, label] of [['low', 272, 'cheapest'], ['medium', 1056, 'more detail'], ['high', 4160, 'most detail']]) {
@@ -314,7 +318,7 @@ async function addModelLab() {
 
   lab.addEventListener('decision-run', ({ detail: result }) => {
     const stats = result.decisionLab;
-    const outcome = result.error || (result.checkPhotos ? `same model ${Math.round(result.sameModel * 100)}%` : `${Math.round(result.confidence * 100)}%`);
+    const outcome = result.error || (result.checkPhotos ? Number.isFinite(result.sameModel) ? `same model ${Math.round(result.sameModel * 100)}%` : 'same model unknown' : `${Math.round(result.confidence * 100)}%`);
     const timing = stats?.calls ? ` · ${(stats.milliseconds / 1000).toFixed(1)}s` : '';
     const cost = stats?.calls ? (stats.cost === null ? ' · no usage' : ` · ${usd(stats.cost)}`) : '';
     labSummary.decision = `Dec ${outcome}${cost}${timing}`;

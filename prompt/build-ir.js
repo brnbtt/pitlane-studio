@@ -48,6 +48,8 @@ function fill(template, vars) {
 
 function lowercaseFirst(str) {
   if (!str) return '';
+  // "GT wing" is an acronym, not a capitalized word.
+  if (/^\p{Lu}{2}/u.test(str)) return str;
   return str[0].toLowerCase() + str.slice(1);
 }
 
@@ -261,7 +263,7 @@ function buildSpoilerEdit({ spoilerOpt, spoilerBlack, product, rearType, specs }
     };
   }
   const spec = specs.categories.spoiler[spoilerOpt.id];
-  const defaultFinish = (variant) => (spoilerOpt.id === 'wing' && variant === 'trunk' ? 'carbon-fiber' : 'body-color');
+  const defaultFinish = (variant) => (spoilerOpt.id === 'wing' && variant !== 'tailgate' ? 'carbon-fiber' : 'body-color');
   const spoilerLabel = lowercaseFirst(spoilerOpt.brief ?? spoilerOpt.label);
 
   const resolveVariant = (variant) => {
@@ -280,16 +282,19 @@ function buildSpoilerEdit({ spoilerOpt, spoilerBlack, product, rearType, specs }
   let positive;
   let short;
   let guard;
-  if (rearType === 'tailgate' && spec.tailgate) {
-    ({ positive, short, guard } = resolveVariant('tailgate'));
-  } else if (rearType === 'trunk' && spec.trunk) {
-    ({ positive, short, guard } = resolveVariant('trunk'));
+  const mount = rearType === 'bed' && !spec.bed ? 'trunk' : rearType;
+  if (mount && spec[mount]) {
+    ({ positive, short, guard } = resolveVariant(mount));
   } else if (spec.trunk && spec.tailgate) {
     const trunk = resolveVariant('trunk');
     const tailgate = resolveVariant('tailgate');
     positive = `On a trunk-lid rear: ${trunk.positive} On a tailgate rear carrying the rear glass: ${tailgate.positive}`;
     short = `${trunk.short} (or ${tailgate.short} on a tailgate)`;
-    guard = [trunk.guard, tailgate.guard].filter(Boolean).join(' ') || undefined;
+    // Each guard only holds for its own rear: "no endplates" would otherwise cancel the GT wing's.
+    guard = [
+      trunk.guard && `On a trunk-lid rear: ${trunk.guard}`,
+      tailgate.guard && `On a tailgate rear: ${tailgate.guard}`
+    ].filter(Boolean).join(' ') || undefined;
   } else {
     const only = spec.trunk ? 'trunk' : 'tailgate';
     ({ positive, short, guard } = resolveVariant(only));
@@ -307,7 +312,7 @@ function buildSpoilerEdit({ spoilerOpt, spoilerBlack, product, rearType, specs }
   };
 }
 
-function buildWheelEdit({ wheelsOpt, rimOpt, sizeOpt, diameterOpt, product, wheelDesignIndex, specs }) {
+function buildWheelEdit({ wheelsOpt, rimOpt, sizeOpt, diameterOpt, tyresOpt, product, wheelDesignIndex, specs }) {
   const hasNewDesign = wheelsOpt.id !== 'original' || Boolean(product);
   const hasNewRim = rimOpt.id !== 'original';
   const hasNewSize = sizeOpt.id !== 'original';
@@ -324,7 +329,7 @@ function buildWheelEdit({ wheelsOpt, rimOpt, sizeOpt, diameterOpt, product, whee
   if (product) {
     const imageRef = `Image ${product.imageIndex}`;
     imageIndex = product.imageIndex;
-    positiveParts.push(fill(productPositive(specs, 'wheels'), { imageRef }));
+    positiveParts.push(fill(productPositive(specs, 'wheels'), { imageRef, finishOrOriginal: hasNewRim ? 'the finish requested here' : 'its original finish' }));
     shortParts.push(productShort(specs, product.part.label, imageRef));
     guardParts.push(specs.product._isolateGuard);
     summaryParts.push(`client's wheel (${imageRef})`);
@@ -371,8 +376,9 @@ function buildWheelEdit({ wheelsOpt, rimOpt, sizeOpt, diameterOpt, product, whee
 
   // 4. Face-only lock when design changes on original tire size & rim diameter
   if (hasNewDesign && !hasNewSize && !hasNewDiameter) {
-    positiveParts.push(specs.wheelsMeta.faceOnly.positive);
-    guardParts.push(specs.wheelsMeta.faceOnly.guard);
+    const face = tyresOpt.id === 'original' ? specs.wheelsMeta.faceOnly : specs.wheelsMeta.faceOnlyStyledTire;
+    positiveParts.push(face.positive);
+    guardParts.push(face.guard);
   } else if (hasNewDesign) {
     guardParts.push(specs.wheelsMeta.allWheelsGuard);
   }
@@ -429,7 +435,7 @@ export function createBuildIR({
       ? 'studio-views'
       : plan
         ? 'four-views'
-        : output === 'sheet'
+        : output === 'sheet' && Number(viewCount) > 1
           ? 'sheet'
           : 'preview';
   const layoutSpecKey = layoutId === 'studio-views' ? 'studioViews' : layoutId === 'four-views' ? 'fourViews' : layoutId;
@@ -449,6 +455,8 @@ export function createBuildIR({
 
   // 4. Validate all catalog categories
   const rearHidden = getField(form, 'rear-visible') === 'off';
+  // Straight front views hide even the diffuser, which a front three-quarter still shows as a sliver.
+  const frontOnly = getField(form, 'front-only') === 'on';
   const selectedOptions = new Map();
   const droppedRear = [];
 
@@ -502,6 +510,7 @@ export function createBuildIR({
           rimOpt,
           sizeOpt,
           diameterOpt,
+          tyresOpt: selectedOptions.get('tyres'),
           product: productMap.get('wheels') ?? null,
           wheelDesignIndex: wheelDesign?.index ?? null,
           specs
@@ -511,7 +520,9 @@ export function createBuildIR({
           wheelEditPlaced = true;
         }
       }
-      if (option.id === 'original' && !product) {
+      // A client's wheel brings its own finish, so the photographed one is not kept.
+      const replaced = product || (category.id === 'rim' && productMap.has('wheels'));
+      if (option.id === 'original' && !replaced) {
         unchangedLabels.push(category.label);
       }
       continue;
@@ -534,7 +545,8 @@ export function createBuildIR({
     }
 
     // Rear-face-only parts hidden when rear-visible=off (drops exhaust, keeps diffuser)
-    if (category.rearFaceOnly && rearHidden && (option.id !== 'original' || product)) {
+    const hiddenHere = (category.rearFaceOnly && rearHidden) || (category.rearOnly && frontOnly);
+    if (hiddenHere && (option.id !== 'original' || product)) {
       droppedRear.push(category.label.toLowerCase());
       continue;
     }
@@ -568,11 +580,18 @@ export function createBuildIR({
     if (category.id === 'paint') {
       const brief = option.brief ?? option.label;
       const rule = specs.dataDriven.paint;
+      const { mirrors, sills, decals } = specs.observed;
+      const seen = (rules, field) => (Object.hasOwn(rules, getField(form, field) ?? '') ? rules[getField(form, field)] : undefined);
+      const trim = [
+        seen(mirrors, 'mirrors') ?? mirrors.unknown,
+        selectedOptions.get('skirts').id === 'original' && !productMap.has('skirts') && seen(sills, 'sills'),
+        selectedOptions.get('livery').id === 'original' && decals
+      ].filter(Boolean).join(' ');
       edits.push({
         id: 'paint',
         category: category.label,
         summary: `${brief} (${option.hex})`,
-        positive: fill(rule.positive, { brief, hex: option.hex }),
+        positive: `${fill(rule.positive, { brief, hex: option.hex })} ${trim}`,
         short: fill(rule.short, { brief, hex: option.hex }),
         guard: rule.guard,
         priority: EDIT_PRIORITY.paint
@@ -671,6 +690,13 @@ export function createBuildIR({
     }
   }
 
+  if (roofLock && liveryOpt.id === 'stripes' && roofSeen !== 'glass') {
+    roofLock = {
+      positive: `${roofLock.positive.replace(/\.$/, '')}, with the requested racing stripes crossing any painted or carbon roof.`,
+      guard: roofLock.guard ? 'Leave the roof finish around the stripes unchanged.' : undefined
+    };
+  }
+
   // 7. Contradiction-free tint preservation lock (ONLY when tint === 'original')
   const tintSeen = getField(form, 'tint-seen');
   let tintLock = null;
@@ -688,7 +714,7 @@ export function createBuildIR({
     ? 'original'
     : ['front', 'rear', 'both'].includes(platesField)
       ? 'present'
-      : 'none';
+      : platesField === 'none' ? 'none' : 'unknown';
   const plateSpec = specs.plates[platesMode];
 
   // 9. Corrections / fixes (branched on plate mode and redrawsAllPanels)
@@ -700,6 +726,9 @@ export function createBuildIR({
     if (id === 'plate') {
       const key = platesMode === 'present' ? 'platePresent' : platesMode === 'none' ? 'plateNone' : 'plateOriginal';
       return { id, ...asSpec(specs.fixes[key]) };
+    }
+    if (id === 'extra' && scene === 'studio') {
+      return { id, ...asSpec(specs.fixes.extraStudio) };
     }
     if (id === 'frame' && redrawsAllPanels) {
       return { id, ...asSpec(specs.fixes.frameStudio) };
@@ -714,6 +743,17 @@ export function createBuildIR({
 
   // 11. Wheel size lock flag (true whenever neither size nor diameter changed)
   const wheelSizeLocked = sizeOpt.id === 'original' && diameterOpt.id === 'original';
+
+  // Identity and proportion locks leave out whatever a selected edit changes on purpose.
+  const widened = productMap.has('fenders') || selectedOptions.get('fenders').id === 'widebody' || selectedOptions.get('fitment').id !== 'original';
+  const keptProportions = [
+    'length',
+    selectedOptions.get('stance').id === 'original' && 'height',
+    'wheelbase', 'overhangs',
+    wheelSizeLocked && 'wheel-to-body ratio',
+    !widened && 'track width'
+  ].filter(Boolean).join(', ');
+  const { identity, proportions } = specs.shared;
 
   // 12. Scene spec
   const sceneSpec = scene === 'studio'
@@ -767,8 +807,8 @@ export function createBuildIR({
       tintLock,
       wheelSizeLocked,
       shared: {
-        identity: specs.shared.identity,
-        proportions: specs.shared.proportions,
+        identity: { ...identity, positive: fill(identity.positive, { centerCaps: productMap.has('wheels') ? '' : ' center caps,' }) },
+        proportions: { ...proportions, positive: fill(proportions.positive, { kept: keptProportions }) },
         sharpness: specs.shared.sharpness,
         detailSheet: detailSheet ? fill(specs.shared.detailSheet, { index: detailSheet.index }) : null
       }

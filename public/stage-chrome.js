@@ -99,11 +99,17 @@ export function createStageChrome({ viewport, getFittedParts, onFitChange }) {
   // ---- Present, Fullscreen, Fit/Fill ----------------------------------------------------
   async function fullScreen(presenting) {
     viewport.classList.toggle('presenting', presenting);
+    if (!document.fullscreenEnabled) {
+      viewport.classList.remove('presenting');
+      showToast('This browser cannot show the image full screen');
+      return;
+    }
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await viewport.requestFullscreen();
     } catch {
       viewport.classList.remove('presenting');
+      showToast('The browser blocked full screen');
     }
   }
   byId('present').addEventListener('click', () => fullScreen(true));
@@ -114,7 +120,6 @@ export function createStageChrome({ viewport, getFittedParts, onFitChange }) {
 
   byId('fit').addEventListener('click', (event) => {
     const fill = viewport.classList.toggle('fill');
-    event.currentTarget.textContent = fill ? 'Fill' : 'Fit';
     event.currentTarget.setAttribute('aria-pressed', String(fill));
     onFitChange();
   });
@@ -123,9 +128,11 @@ export function createStageChrome({ viewport, getFittedParts, onFitChange }) {
   const themeToggle = byId('theme-toggle');
   function showTheme() {
     const dark = document.documentElement.dataset.theme === 'dark';
-    themeToggle.setAttribute('aria-pressed', String(dark));
-    byId('theme-label').textContent = dark ? 'Light mode' : 'Dark mode';
-    themeToggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    const action = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    byId('theme-label').textContent = action;
+    themeToggle.title = action;
+    // The browser's own bar follows the page's.
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).backgroundColor;
   }
   themeToggle.addEventListener('click', () => {
     const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';

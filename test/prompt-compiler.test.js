@@ -412,6 +412,108 @@ describe('zero contradictions audit checks', () => {
   });
 });
 
+describe('locks never forbid what the build asks for', () => {
+  const build = async (fields, extra = {}) => createBuildIR({ form: makeForm(fields), catalog, specs: await loadSpecs(catalog), ...extra });
+  const wheelProduct = { images: [
+    { index: 1, role: 'primary', label: 'Primary car photo' },
+    { index: 2, role: 'product', label: 'Client wheel', partId: 'wheels' }
+  ] };
+
+  test('the proportions lock drops the dimension a selected edit changes', async () => {
+    const kept = async (fields) => (await build(fields)).preserve.shared.proportions.positive;
+    assert.match(await kept({ paint: 'blue' }), /length, height, wheelbase, overhangs, wheel-to-body ratio, track width/);
+    assert.doesNotMatch(await kept({ fitment: 'wide' }), /track width/);
+    assert.doesNotMatch(await kept({ fenders: 'widebody' }), /track width/);
+    assert.doesNotMatch(await kept({ stance: 'slammed' }), /\bheight/);
+    assert.doesNotMatch(await kept({ diameter: 'd18' }), /wheel-to-body/);
+  });
+
+  test('a GT wing on an unknown body keeps its endplates', async () => {
+    const [wing] = (await build({ body: 'auto', spoiler: 'wing' })).edits;
+    assert.match(wing.guard, /On a trunk-lid rear: Keep below roofline/);
+    assert.match(wing.guard, /On a tailgate rear: .*no uprights or endplates/);
+  });
+
+  test('a pickup carries its GT wing on the bed, not on a trunk', async () => {
+    const [wing] = (await build({ body: 'pickup', spoiler: 'wing' })).edits;
+    assert.match(wing.positive, /carbon-fiber GT wing .*bed rails/);
+    assert.doesNotMatch(`${wing.positive} ${wing.guard}`, /trunk|taillight/);
+  });
+
+  test('a new wheel with a styled tire does not also leave the tire untouched', async () => {
+    const [wheels] = (await build({ wheels: 'y-spoke', tyres: 'letters' })).edits;
+    assert.doesNotMatch(`${wheels.positive} ${wheels.guard}`, /tire untouched|tire sidewall, tread/);
+    const [plain] = (await build({ wheels: 'y-spoke' })).edits;
+    assert.match(plain.guard, /leaving tire untouched/);
+  });
+
+  test('a client wheel has one finish: its own, or the one chosen here', async () => {
+    const own = await build({}, wheelProduct);
+    assert.match(own.edits[0].positive, /in its original finish/);
+    assert.ok(!own.preserve.unchangedLabels.includes('Wheel finish'), 'the photographed finish is not kept');
+    assert.doesNotMatch(own.preserve.shared.identity.positive, /center caps/);
+    const bronze = await build({ rim: 'bronze' }, wheelProduct);
+    assert.doesNotMatch(bronze.edits[0].positive, /original finish/);
+    assert.match(bronze.edits[0].positive, /satin bronze/);
+  });
+
+  test('corrections fit the scene and the sizes of the build', async () => {
+    const fix = async (fields) => (await build(fields)).fixes[0];
+    assert.doesNotMatch((await fix({ paint: 'blue', fixes: 'extra' })).positive, /surroundings/);
+    assert.match((await fix({ paint: 'blue', fixes: 'extra', scene: 'original' })).positive, /surroundings/);
+    assert.doesNotMatch((await fix({ size: '225-40', fixes: 'wheels' })).guard, /thin sidewalls/);
+  });
+
+  test('a repaint treats mirrors, handles and sills as this car has them', async () => {
+    const paint = async (fields) => (await build({ paint: 'blue', ...fields })).edits.find(({ id }) => id === 'paint').positive;
+    const black = await paint({ mirrors: 'black', sills: 'black' });
+    assert.match(black, /Mirror caps are black in the photos and stay black/);
+    assert.match(black, /Side sills are black in the photos and stay black/);
+    const body = await paint({ mirrors: 'body', sills: 'body' });
+    assert.doesNotMatch(body, /stay black/, 'naming black parts makes the model blacken painted ones');
+    assert.match(body, /Mirror caps are body-colored in the photos, so paint them too/);
+    assert.match(await paint({ mirrors: 'toString' }), /only where the photos show body color/, 'an unknown answer stays neutral');
+    assert.doesNotMatch(await paint({ sills: 'black', skirts: 'blades' }), /sills/, 'new skirts replace the sill');
+    assert.match(await paint({}), /photographed stripe or decal keeps/);
+    assert.doesNotMatch(await paint({ livery: 'stripes' }), /photographed stripe or decal/);
+  });
+
+  test('stripes cross a photographed black roof instead of clashing with its lock', async () => {
+    const { roofLock } = (await build({ livery: 'stripes', roof: 'black' })).preserve;
+    assert.match(roofLock.positive, /exact black finish.*racing stripes crossing/);
+    assert.doesNotMatch(roofLock.guard, /Do not repaint/);
+  });
+
+  test('an unread plate is kept as photographed, never declared absent', async () => {
+    const ir = await build({ paint: 'blue', plates: null });
+    assert.equal(ir.plates.mode, 'unknown');
+    assert.match(ir.plates.positiveTemplate, /exactly as photographed.*bare bumper stays bare/);
+    assert.equal((await build({ paint: 'blue', plates: 'none' })).plates.mode, 'none');
+  });
+
+  test('parts the view cannot show are dropped, and a convertible has no roof panel to wrap', async () => {
+    const front = await build({ paint: 'blue', diffuser: 'race', exhaust: 'dual', 'rear-visible': 'off', 'front-only': 'on' });
+    assert.deepEqual(front.rearEdits, []);
+    assert.deepEqual(front.meta.droppedRear, ['rear diffuser', 'exhaust tips']);
+    await assert.rejects(build({ body: 'convertible', livery: 'roof' }), (error) => error.status === 400);
+  });
+
+  test('FLUX Kontext names the plates and the rear bumper, and stays short with a full build', async () => {
+    const original = compilePrompt(await build({ paint: 'blue', scene: 'original' }), 'flux-compact').prompt;
+    assert.match(original, /license plates exactly as photographed/);
+    const full = {
+      vehicle: 'BMW M3 Competition', paint: 'green', finish: 'satin', livery: 'stripes', tint: 'dark', wheels: 'twin-spoke', rim: 'gold',
+      size: '225-40', diameter: 'd18', tyres: 'letters', calipers: 'red', front: 'splitter', skirts: 'blades', diffuser: 'race', spoiler: 'wing',
+      fenders: 'widebody', hood: 'carbon', exhaust: 'titanium', stance: 'slammed', camber: 'aggressive', fitment: 'flush', fixes: 'plate,parts'
+    };
+    const { prompt } = compilePrompt(await build(full), 'flux-compact');
+    assert.ok(prompt.length <= 1900, `${prompt.length} characters`);
+    assert.match(prompt, /race diffuser on the rear bumper/);
+    assert.match(prompt, /GT wing/);
+    assert.doesNotMatch(prompt, /gT wing/);
+  });
+});
+
 describe('model profile resolution, prompt size targets, FLUX rules & Ideogram budget', () => {
   test('resolveProfile maps every model family and sub-mode accurately', () => {
     assert.equal(resolveProfile({ id: 'MAI-Image-2.7', family: 'mai' }), 'mai');
@@ -479,7 +581,7 @@ describe('model profile resolution, prompt size targets, FLUX rules & Ideogram b
     assert.ok(maiLen >= 1400 && maiLen <= 3800, `mai length ${maiLen} outside 1400..3800`);
     assert.ok(gptLen >= 1600 && gptLen <= 4400, `gpt length ${gptLen} outside 1600..4400`);
     assert.ok(fluxLen >= 900 && fluxLen <= 2400, `flux length ${fluxLen} outside 900..2400`);
-    assert.ok(fluxCompactLen >= 450 && fluxCompactLen <= 1250, `flux-compact length ${fluxCompactLen} outside compact target`);
+    assert.ok(fluxCompactLen >= 450 && fluxCompactLen <= 1400, `flux-compact length ${fluxCompactLen} outside compact target`);
     assert.ok(ideoGenLen >= 1200 && ideoGenLen <= 3800, `ideogram-generate length ${ideoGenLen} outside 1200..3800`);
     assert.ok(ideoPreciseLen >= 500 && ideoPreciseLen <= 2000, `ideogram-precise length ${ideoPreciseLen} outside 500..2000`);
     assert.ok(ideoRemixLen >= 350 && ideoRemixLen <= 850, `ideogram-remix length ${ideoRemixLen} outside 350..850`);

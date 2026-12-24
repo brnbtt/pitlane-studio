@@ -86,6 +86,7 @@ function renderPrecise(ir, tier) {
   }
 
   const preserve = [];
+  if (tier === 0) preserve.push(ir.preserve.shared.identity.positive);
   if (ir.preserve.wheelSizeLocked) preserve.push('Keep the photographed rim diameter and tire sidewall size exact.');
   if (ir.preserve.roofLock) preserve.push(ir.preserve.roofLock.positive);
   if (ir.preserve.tintLock) preserve.push(ir.preserve.tintLock.positive);

@@ -353,7 +353,8 @@ export async function fetchCatalogSnapshot({ previous = null, onProgress, pause 
       const saved = kept.get(make.code)?.models;
       models = Array.isArray(saved) ? saved : [];
     }
-    snapshot.makes.push({ code: make.code, name: make.name, models });
+    // A make without a single model would vanish from the studio while looking saved.
+    if (models.length) snapshot.makes.push({ code: make.code, name: make.name, models });
     onProgress?.({ index: index + 1, total: makes.length, make, models: models.length, error: failure });
     if (pause && index < makes.length - 1) await sleep(pause);
   }
@@ -412,7 +413,7 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     if (response.status === 404 && service.azure) throw new VehicleError(502, `Azure could not find “${service.deployment}” at the configured decision endpoint.`);
     if (response.status === 429) throw new VehicleError(429, 'The decision model limit was reached. Try again later.');
     if (response.status === 413) throw new VehicleError(422, 'That photo is too large for the decision model. Choose a smaller photo.');
-    if (response.status === 400) throw new VehicleError(422, 'The decision model declined this photo. Use a JPEG or PNG with the whole car in frame.');
+    if ([400, 422].includes(response.status)) throw new VehicleError(422, 'The decision model declined this photo. Use a JPEG or PNG with the whole car in frame.');
     throw new VehicleError(502, 'The decision model is unavailable. Try again later.');
   }
   let result;
@@ -433,7 +434,7 @@ async function decide({ service, headers, onDecision }, stateFor, questions, jpe
     // Angles, the same-car question, the body style and the family are optional: each has a
     // designed "unknown" answer downstream (null body, null family, null sameModel), so a silent
     // model must not throw away a recognition the studio already paid for.
-    if (name.startsWith('angle_') || ['same_model', 'body', 'model', 'plates', 'roof', 'tint'].includes(name)) return false;
+    if (name.startsWith('angle_') || ['same_model', 'body', 'model', 'plates', 'roof', 'tint', 'mirrors', 'sills'].includes(name)) return false;
     const answer = answers[name];
     return question.type === 'noul' ? !Number.isFinite(Number(answer?.noul)) : typeof answer?.choice !== 'string';
   });
@@ -463,12 +464,19 @@ const ANGLE_CRITERIA = {
   rear: 'Facing the rear of the car head-on; the sides are barely visible.'
 };
 const angleQuestion = (index) => `From which camera angle is the car in \`photos[${index}]\` photographed? Judge the real photo, not an ideal studio shot. If the car is mostly side-on with only a sliver of the front or rear, answer side.`;
+// The facts the prompt needs besides the car itself. They ride along in calls that have room for them.
+const ROOF_QUESTION = 'What does the roof of the car look like? Judge the material, not the color of the body around it.';
+const TINT_QUESTION = 'How dark is the window film on the car? Judge the side windows by what shows through them.';
+const MIRROR_QUESTION = 'Is the housing of the side mirror painted in the same color as the door next to it, instead of black?';
+const SILL_QUESTION = 'Is the side sill, the long strip under the doors between the wheels, painted in the body color, or is it black or unpainted?';
+const MAX_QUESTIONS = 4;
 const angleLog = (answer) => `${answer?.choice ?? 'none'} ${round(Number(answer?.confidence) || 0)}`;
 
-async function readPhotoAngles(request, angles, jpegs) {
+async function readPhotoAngles(request, angles, jpegs, extra = {}, onAnswers) {
   if (!angles?.length || !jpegs.length) return undefined;
   try {
-    const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), angleQuestions(angles, jpegs.length), jpegs);
+    const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), { ...angleQuestions(angles, jpegs.length), ...extra }, jpegs);
+    onAnswers?.(answers);
     // One line per call so a wrong angle can be traced to the model's confidence.
     console.log(`Photo angles: ${jpegs.map((_, index) => angleLog(answers?.[`angle_${index}`])).join(', ')}`);
     return readAngles(answers, angles, jpegs.length);
@@ -524,6 +532,28 @@ const ROOF_CRITERIA = {
   glass: 'The roof is glass: a panoramic or sliding glass panel over the cabin.',
   carbon: 'The roof is carbon fiber, matte black or another non-gloss material.'
 };
+// What a repaint has to know: a prompt that names mirrors or sills makes the model follow whatever it
+// says about them, so it must be true for this car. Door handles are too small to be read reliably.
+// On real photos black mirrors scored 0.37 to 0.48 and painted ones 0.91 to 0.98; between the two
+// limits the answer is unknown.
+const MIRROR_BLACK_MAX = 0.55;
+const MIRROR_BODY_MIN = 0.75;
+const SILL_CRITERIA = {
+  body: 'The side sill is painted in the body color.',
+  black: 'The side sill is black, gray or unpainted plastic.',
+  unclear: 'It cannot be seen well enough to tell.'
+};
+const mirrorQuestion = { mirrors: { type: 'noul', instructions: MIRROR_QUESTION } };
+const sillQuestion = { sills: { type: 'choice', instructions: SILL_QUESTION, criteria: SILL_CRITERIA } };
+function readMirrors(answers) {
+  const score = answers.mirrors.noul;
+  if (!Number.isFinite(score)) return null;
+  return score >= MIRROR_BODY_MIN ? 'body' : score <= MIRROR_BLACK_MAX ? 'black' : null;
+}
+const readTrim = (answers) => ({
+  ...(answers?.mirrors ? { mirrors: readMirrors(answers) } : {}),
+  ...(answers?.sills ? { sills: readChoice(answers, 'sills', SILL_CRITERIA) } : {})
+});
 const TINT_CRITERIA = {
   clear: 'The side and rear windows are clear factory glass.',
   light: 'The windows have a light smoke film, the interior still clearly visible.',
@@ -578,56 +608,67 @@ const KIT_PART_CRITERIA = {
 const MIN_PART = 0.5;
 
 // The render check: a vision question set that looks for the defects a generative edit actually
-// makes, judged against the build the studio asked for. The focus is the build itself: are the
-// requested changes there and correct, and did the edit leave everything else alone. Four
-// predicates at most, one call (the relay takes at most four questions).
-const VERIFY_QUESTIONS = {
-  parts: 'Is a change the build asks for missing, or does a requested part look different from the build in shape, color, placement, fit or finish? A part the body hides in this view, or that appears only as a thin edge or a sliver, is not missing: judge only the portion the camera should see. A rear diffuser or exhaust tip seen from the front three-quarter or side is a sliver under the bumper, and that is correct.',
-  extra: 'Did the edit change anything the build does not ask for, such as a body panel, lamp, badge, glass, trim, wheel or tire size?',
-  frame: 'Is the car smaller, farther away, moved or cropped differently than in the first image?'
+// makes. It compares the image the render was made from with the render, against the build the studio
+// asked for: are the requested changes there and correct, and did the edit leave everything else
+// alone. Four predicates at most, one call (the relay takes at most four questions).
+const RENDER_CONTEXT = {
+  edit: 'Image `photos[0]` is the original photo and `photos[1]` is the same photo after an edit in place.',
+  single: 'Image `photos[0]` is the original photo and `photos[1]` is the same car moved to a light-gray studio. The new background, floor, lighting and reflections are intended.',
+  sheet: 'Image `photos[0]` is a sheet of original photos and `photos[1]` is the same sheet with the car moved to a light-gray studio. The new background, floor, lighting and reflections are intended, and a panel that is empty in the first image is drawn on purpose.',
+  shoot: 'Image `photos[0]` is an original photo and `photos[1]` is a new studio shoot of the same car from four angles. The new angles, background, lighting and reflections are intended.'
 };
-// The plate is not a build option: it follows the photographs. The check asks what the studio
-// expects there, so a replaced PITLANE plate is never called a defect.
-function plateInstructions(plates) {
-  if (plates === 'none') return 'The photographs show no plate. Does this image show a license plate, plate lettering or a plate holder that the studio did not ask for?';
+const MAX_BUILD_TEXT = 700;
+function verifyQuestions({ final, build, plates }) {
+  const context = RENDER_CONTEXT[final];
+  const wanted = `The build asks only for: ${build}.`;
+  const plateNote = final === 'edit' ? '' : ' A black PITLANE plate in place of the photographed one is intended.';
+  const plate = plateInstructions(final, plates);
+  return {
+    parts: `${context} ${wanted} Is a requested change missing from the second image, or does it look different from the build in shape, color, placement, fit or finish? A part the body hides in this view, or that appears only as a thin edge or a sliver, is not missing: judge only the portion the camera should see. Judge a color by its hue; shade and reflections make the same paint darker or lighter. A rear diffuser or exhaust tip seen from the front three-quarter or side is a sliver under the bumper, and that is correct.`,
+    extra: `${context} ${wanted}${plateNote} Did the edit change anything on the car that the build does not ask for, such as a body panel, lamp, badge, glass, trim, wheel design or tire size${final === 'edit' ? ', or the surroundings of the photo' : ''}?`,
+    // A studio shoot has its own framing, so there is nothing to compare it with.
+    ...(final === 'shoot' ? {} : {
+      frame: `${context} Is the car in the second image clearly smaller, farther away, moved or cropped differently than in the first image?`
+    }),
+    ...(plate ? { plate: `${context} ${plate}` } : {})
+  };
+}
+// The plate is not a build option: an edited photo keeps it, a studio render swaps it for the black
+// PITLANE plate where the photographs show one. An unknown plate answer is no question at all for a
+// studio render: it cannot tell a replaced plate from a phantom one, so it must not report either.
+function plateInstructions(final, plates) {
+  if (final === 'edit') return 'The license plates must stay exactly as photographed. Is a plate in the second image missing, added, or carrying different lettering than in the first image?';
+  if (plates === 'none') return 'The photographs show no plate. Does the second image show a license plate, plate lettering or a plate holder?';
+  if (!['front', 'rear', 'both'].includes(plates)) return null;
   const ends = plates === 'both' ? 'both bumpers' : plates === 'front' ? 'the front bumper' : 'the rear bumper';
-  return `The build replaces the photographed plates with the black PITLANE plate on ${ends}. Does this image show a plate that is not that black PITLANE plate, or a plate on an end where the photographs show none?`;
+  return `The render replaces the photographed plates with the black PITLANE plate on ${ends}. Does the second image show a plate that is not that black PITLANE plate, or a plate on an end where the photographs show none?`;
 }
 const MIN_DEFECT = 0.6;
-// The follow-up descriptions map the model's choices to short phrases the studio can show.
-const FAULT_TEXTS = {
-  missing: 'is missing',
-  wrong_option: 'is the wrong option',
-  wrong_place: 'sits in the wrong place',
-  wrong_finish: 'has the wrong color or finish',
-  wrong_shape: 'has the wrong shape or size'
+// The follow-up answers the studio has a sentence for; the wording lives in public/render-inspection.js.
+const FAULTS = {
+  missing: 'The part is absent from the place this view should show it, not merely hidden or foreshortened.',
+  wrong_option: 'The part is a different option from the one the build asks for.',
+  wrong_place: 'The part sits in the wrong place.',
+  wrong_finish: 'The part has the wrong color or finish.',
+  wrong_shape: 'The part has the wrong shape, size or proportion.'
 };
-const BEYOND_TEXTS = {
-  body: 'A body panel or the paint changed without the build asking.',
-  lamp: 'A lamp or light changed without the build asking.',
-  badge: 'A badge or lettering changed without the build asking.',
-  glass: 'The glass or windows changed without the build asking.',
-  trim: 'A trim piece or grille changed without the build asking.',
-  wheel: 'A wheel or tire changed without the build asking.',
-  plate: 'A plate or lettering appeared without the build asking.',
-  background: 'The studio floor or background changed.'
+const BEYOND = {
+  body: 'A body panel or the paint.',
+  lamp: 'A lamp or light.',
+  badge: 'A badge or lettering.',
+  glass: 'The glass, windows or mirrors.',
+  trim: 'A trim piece or grille.',
+  wheel: 'A wheel or tire.'
 };
-export async function verifyRender({ file, build, parts = [], plates = null, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
+export async function verifyRender({ file, source, final = 'edit', build, parts = [], plates = null, model = vehicleRecognitionModel, service = decisionService(model), onDecision }) {
   if (!service) throw new VehicleError(503, 'Configure a decision model in .env and restart to check a render.');
-  const jpeg = await decisionJpeg(file);
+  const jpegs = await Promise.all([source, file].map((image) => decisionJpeg(image)));
   const request = { service, headers: await decisionHeaders(service), onDecision };
-  // The relay's single-image shape carries the build as the `make` text, so one image and a short
-  // description travel together.
-  const state = (references) => ({ market: 'Brazil', preview: references[0], make: (String(build ?? '').trim() || 'the build in the studio').slice(0, 160) });
-  // An unknown plate answer is no question at all: the studio cannot tell a replaced plate from a
-  // phantom one, so it must not report either.
-  const questions = {
-    ...Object.fromEntries(Object.entries(VERIFY_QUESTIONS).map(([name, instructions]) => [name, { type: 'noul', instructions }])),
-    ...(plates === 'none' || plates === 'front' || plates === 'rear' || plates === 'both'
-      ? { plate: { type: 'noul', instructions: plateInstructions(plates) } }
-      : {})
-  };
-  const answers = await decide(request, state, questions, [jpeg]);
+  const state = (references) => ({ market: 'Brazil', photos: references });
+  const wanted = String(build ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_BUILD_TEXT) || 'the changes chosen in the studio';
+  const questions = Object.fromEntries(Object.entries(verifyQuestions({ final, build: wanted, plates }))
+    .map(([name, instructions]) => [name, { type: 'noul', instructions }]));
+  const answers = await decide(request, state, questions, jpegs);
   const issues = Object.keys(questions).filter((name) => Number(answers?.[name]?.noul) >= MIN_DEFECT);
   const detail = { part: null, beyond: null };
   // The predicates say something is wrong; one short follow-up says which part and how, so the
@@ -636,55 +677,42 @@ export async function verifyRender({ file, build, parts = [], plates = null, mod
   const askPart = issues.includes('parts') && parts.length > 0;
   const askBeyond = issues.includes('extra');
   if (askPart || askBeyond) {
-    const questions = {};
+    const context = `${RENDER_CONTEXT[final]} The build asks only for: ${wanted}.`;
+    const followUp = {};
     if (askPart) {
-      questions.changed = {
+      followUp.changed = {
         type: 'choice',
-        instructions: 'Which requested change from the build is the one that looks wrong in the image? Pick the single part that is missing from the place this view should show it, different or badly fitted, or none. A part the body hides here, or that appears only as a thin edge, is not missing.',
+        instructions: `${context} Which requested change looks wrong in the second image? Pick the single part that is missing from the place this view should show it, different or badly fitted, or none. A part the body hides here, or that appears only as a thin edge, is not missing.`,
         criteria: {
           none: 'Every requested change appears as the build describes, including parts this view only partly shows.',
           ...Object.fromEntries(parts.slice(0, 24).map((entry, index) => [`part-${index}`, String(entry.label).slice(0, 60)]))
         }
       };
-      questions.fault = {
-        type: 'choice',
-        instructions: 'How is that requested change wrong?',
-        criteria: {
-          missing: 'The part is absent from the place this view should show it, not merely hidden or foreshortened.',
-          wrong_option: 'The part is a different option from the one the build asks for.',
-          wrong_place: 'The part sits in the wrong place.',
-          wrong_finish: 'The part has the wrong color or finish.',
-          wrong_shape: 'The part has the wrong shape, size or proportion.'
-        }
-      };
+      followUp.fault = { type: 'choice', instructions: `${context} How is that requested change wrong in the second image?`, criteria: FAULTS };
     }
     if (askBeyond) {
-      questions.beyond = {
+      followUp.beyond = {
         type: 'choice',
-        instructions: 'What did the edit change that the build does not ask for? Pick the most visible one.',
+        instructions: `${context} What changed between the two images that the build does not ask for? Pick the most visible one.`,
         criteria: {
           none: 'Nothing outside the build changed.',
-          body: 'A body panel or the paint.',
-          lamp: 'A lamp or light.',
-          badge: 'A badge or lettering.',
-          glass: 'The glass, windows or mirrors.',
-          trim: 'A trim piece or grille.',
-          wheel: 'A wheel or tire.',
-          background: 'The studio floor or background.'
+          ...BEYOND,
+          ...(final === 'edit' ? { background: 'The surroundings, floor or background of the photo.' } : {})
         }
       };
     }
     try {
-      const follow = await decide(request, state, questions, [jpeg]);
+      const follow = await decide(request, state, followUp, jpegs);
       const changed = follow?.changed?.choice;
       if (typeof changed === 'string' && changed.startsWith('part-')) {
         const part = parts[Number(changed.slice(5))];
-        if (part) detail.part = { label: String(part.label), fault: Object.hasOwn(FAULT_TEXTS, follow?.fault?.choice) ? follow.fault.choice : null };
+        if (part) detail.part = { label: String(part.label), fault: Object.hasOwn(FAULTS, follow?.fault?.choice) ? follow.fault.choice : null };
       }
       const beyond = follow?.beyond?.choice;
-      if (typeof beyond === 'string' && Object.hasOwn(BEYOND_TEXTS, beyond)) detail.beyond = beyond;
-    } catch {
+      if (typeof beyond === 'string' && Object.hasOwn(followUp.beyond?.criteria ?? {}, beyond) && beyond !== 'none') detail.beyond = beyond;
+    } catch (error) {
       // A failed description never fails the check itself: the generic note still names the defect.
+      console.warn(`Render check details unavailable: ${error.message}`);
     }
   }
   return { issues, detail };
@@ -726,14 +754,19 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
       plates: { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA }
     };
     const extras = [
-      ['roof', 'What does the roof of the car in the photos look like? Judge the material, not the color of the body around it.', ROOF_CRITERIA],
-      ['tint', 'How dark is the window film on the car? Judge the side windows by what shows through them.', TINT_CRITERIA]
+      ['roof', ROOF_QUESTION, ROOF_CRITERIA],
+      ['tint', TINT_QUESTION, TINT_CRITERIA]
     ];
     for (const [name, instructions, criteria] of extras) {
-      if (Object.keys(questions).length >= 4) break;
+      if (Object.keys(questions).length >= MAX_QUESTIONS) break;
       questions[name] = { type: 'choice', instructions, criteria };
     }
     const answer = await decide(request, (references) => ({ market: 'Brazil', photos: references }), questions, jpegs);
+    // The angle call has room for the painted trim when the set is small.
+    const room = viewAngles?.length ? MAX_QUESTIONS - jpegs.length : 0;
+    let trim = {};
+    const angles = await readPhotoAngles(request, viewAngles, jpegs,
+      { ...(room > 0 ? mirrorQuestion : {}), ...(room > 1 ? sillQuestion : {}) }, (answers) => { trim = readTrim(answers); });
     // A missing answer is "unknown", never "different cars": the studio blocks the render on a low
     // score, and a model that skipped the question must not look like a mismatch.
     return {
@@ -741,7 +774,8 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
       plates: readPlates(answer),
       roof: readChoice(answer, 'roof', ROOF_CRITERIA),
       tint: readChoice(answer, 'tint', TINT_CRITERIA),
-      angles: await readPhotoAngles(request, viewAngles, jpegs)
+      ...trim,
+      angles
     };
   }
 
@@ -822,17 +856,43 @@ export async function identifyVehicle({ files, bodyStyles, viewAngles, checkPhot
       type: 'choice',
       instructions: `Which ${make.name} model family is the car shown in \`preview\`? ${body ? 'The body style has already been read from the photos: use it to tell family variants apart (a hatchback is not the sedan version of the same name).' : 'Read the body style from the photo to tell family variants apart.'} Ignore the color, the trim and the engine of the photographed car.`,
       criteria: modelCriteria
-    }
+    },
+    roof: { type: 'choice', instructions: ROOF_QUESTION, criteria: ROOF_CRITERIA },
+    tint: { type: 'choice', instructions: TINT_QUESTION, criteria: TINT_CRITERIA },
+    ...mirrorQuestion
   }, [jpegs[0]]);
+  let trim = readTrim(second);
 
-  // Last, so a failed car answer never spends the angle call.
-  const angles = await readPhotoAngles(request, viewAngles, jpegs);
+  // Last, so a failed car answer never spends the angle call. With several photos the plates did not
+  // fit the first call: they join the angles, or take one call of their own when four photos fill it.
+  let plates = readPlates(first);
+  const plateQuestion = { plates: { type: 'choice', instructions: PLATE_QUESTION, criteria: PLATE_CRITERIA } };
+  const platesPending = jpegs.length > 1;
+  const platesFit = platesPending && Boolean(viewAngles?.length) && jpegs.length < MAX_QUESTIONS;
+  const sillsFit = jpegs.length + (platesFit ? 1 : 0) < MAX_QUESTIONS;
+  const extras = { ...(platesFit ? plateQuestion : {}), ...(sillsFit ? sillQuestion : {}) };
+  const angles = await readPhotoAngles(request, viewAngles, jpegs, extras, (answers) => {
+    if (platesFit) plates = readPlates(answers);
+    trim = { ...trim, ...readTrim(answers) };
+  });
+  if (platesPending && !platesFit) {
+    try {
+      const answers = await decide(request, (references) => ({ market: 'Brazil', photos: references }), { ...plateQuestion, ...sillQuestion }, jpegs);
+      plates = readPlates(answers);
+      trim = { ...trim, ...readTrim(answers) };
+    } catch (error) {
+      console.warn(`Plates unavailable: ${error.message}`);
+    }
+  }
   const modelConfidence = Number(second?.model?.confidence) || 0;
   const family = modelOptions.get(second?.model?.choice) && modelConfidence >= MIN_MODEL
     ? modelOptions.get(second?.model?.choice)
     : null;
   return {
-    plates: readPlates(first),
+    plates,
+    roof: readChoice(second, 'roof', ROOF_CRITERIA),
+    tint: readChoice(second, 'tint', TINT_CRITERIA),
+    ...trim,
     make: make.name,
     model: family,
     vehicle: family ? `${make.name} ${family}` : make.name,

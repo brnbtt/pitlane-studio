@@ -96,6 +96,23 @@ export async function imageForEdit(file, supportsWebp) {
   return new File([jpeg], `${file.name.replace(/\.webp$/i, '')}.jpg`, { type: 'image/jpeg' });
 }
 
+// The render check reads at most 1568 px per side, while a finished PNG can pass the upload limit.
+export async function imageForCheck(blob, name) {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!jpeg) throw new Error('Could not prepare the image for the check.');
+    return new File([jpeg], name, { type: 'image/jpeg' });
+  } finally {
+    bitmap.close();
+  }
+}
+
 // Draw a source tile while the uploaded photo is decoded. The original still accompanies the sheet.
 export function prepareSourceTile(image) {
   const { naturalWidth, naturalHeight } = image;

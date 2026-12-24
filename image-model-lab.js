@@ -57,7 +57,7 @@ const sharedImageModels = ['MAI-Image-2.7-Flash', 'MAI-Image-2.7', 'MAI-Image-2.
 export function modelLabCatalog(shared = false) {
   return models.map((model) => {
     const { id, family, price, note, maxImages } = model;
-    return { id, family, price, note, available: shared ? sharedImageModels.includes(id) : available(model), generationOnly: maxImages === 0 };
+    return { id, family, price, note, available: available(model) || (shared && sharedImageModels.includes(id)), generationOnly: maxImages === 0 };
   });
 }
 

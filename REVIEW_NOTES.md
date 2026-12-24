@@ -1,4 +1,46 @@
-# Review notes — 2026-12-08
+# Review notes
+
+## 2026-12-21 - whole project
+
+This pass covers the prompts, the server, the studio and the docs. It replaces every mention below of
+`IMAGE_PROMPT.md`, previews, the local engine and the 1920 x 1080 final, which no longer exist.
+
+### Prompts (`prompt/`)
+
+- Locks no longer forbid what the build asks for: track width with a widebody or wider fitment, height
+  with a lowered stance, wheel ratio with a new diameter, tire with a new sidewall style, roof with
+  stripes, center caps and finish with a client's own wheel.
+- With the body style unknown, the trunk and tailgate spoiler guards are each tied to their own rear.
+  A pickup carries its GT wing on the bed. A convertible is no longer offered a black roof wrap.
+- An unread plate is "as photographed", never "absent". A diffuser on a straight front photo is dropped.
+- FLUX Kontext names the plates and the rear bumper and stays under about 1,900 characters.
+
+### Server
+
+- GPT Image 2 and newer get a size in the photo's own shape instead of the nearest of three. An edited
+  photo is snapped to the photo's ratio within 2% and never stretched or upscaled.
+- Every photo is rotated upright and JPEGs lose their EXIF, XMP and IPTC tags, not just the main one.
+- Relay offline is 503, a used-up allowance keeps its own message, and declined input is 422 with the reason.
+- The render check receives the source image as well as the render. Before, it was asked to compare
+  with a first image that was never sent.
+
+### Studio
+
+- A photo changed during detection is read again instead of leaving the car unread. The plates, roof
+  and tint survive a change of main photo.
+- The arrow keys no longer jump to the next part on every option, and Enter no longer starts a render.
+- The check describes the render as it was requested, says when it could not run, and ignores a late answer.
+- On a phone, photos and Final render come before the parts and Generate comes last, in a one-row top bar.
+- Focus is visible on the photo buttons, and a failed car catalog load can be retried.
+
+### Left open
+
+- The deployed relay only accepts its own size list, so shared renders keep `auto`. Custom sizes there
+  need a relay change and a redeploy.
+- A three-photo Sheet still draws the missing angle without asking first.
+- The effect of the new wording on real renders was not measured: all checks used stand-in services.
+
+# 2026-12-08
 
 Record of the code review done on this date: what was fixed, and what was deliberately left
 alone. Committed in small steps; nothing pushed.

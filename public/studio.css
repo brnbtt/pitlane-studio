@@ -114,6 +114,8 @@ button:disabled { cursor: default; }
 .choice:has(input:focus-visible),
 .segmented label:has(:focus-visible),
 .photo-tile:has(.tile-pick input:focus-visible),
+.photos-panel:has(#photo:focus-visible) :is(#first-photo, #load-label),
+.photos-panel:has(#more-photos:focus-visible) #add-photos,
 input[type=file]:focus-visible + * {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -281,6 +283,7 @@ input[type=file]:focus-visible + * {
   white-space: nowrap;
   transition: color var(--dur-fast) var(--ease-snap), background-color var(--dur-fast) var(--ease-snap), border-color var(--dur-fast) var(--ease-snap), opacity var(--dur-fast) var(--ease-snap), transform var(--dur-fast) var(--ease-snap);
 }
+#start-fresh .short { display: none; }
 .ghost-button .icon { width: 15px; height: 15px; transition: transform var(--dur-med) var(--ease-snap); }
 .ghost-button:not(:disabled, [aria-disabled=true]):hover { background: var(--control-hover); border-color: color-mix(in srgb, var(--line-strong) 65%, var(--muted)); }
 .ghost-button:not(:disabled, [aria-disabled=true]):active { transition-duration: var(--dur-press); transform: scale(.975); }
@@ -1543,6 +1546,9 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   border-radius: var(--radius-small);
 }
 
+/* Nothing to zoom, download or enlarge before a photo is loaded. */
+.viewport:has(#viewport-empty:not([hidden])) .viewport-tools { display: none; }
+
 /* ---- Smaller screens --------------------------------------------------------------------- */
 
 @media (max-width: 1180px) {
@@ -1555,7 +1561,8 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   .app {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto;
-    grid-template-areas: "top" "stage" "side" "rail";
+    /* Same order as the work: photos and final first, then the parts, with Generate at the end. */
+    grid-template-areas: "top" "stage" "rail" "side";
     height: auto;
   }
   .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; }
@@ -1572,6 +1579,13 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   .divider { display: none; }
   /* Present stays available as an icon-only button; the collapsed text keeps its accessible name. */
   #present { gap: 0; padding: 0 10px; font-size: 0; }
+  /* One row: the reset button keeps a short visible label and its full accessible name. */
+  .topbar { flex-wrap: nowrap; gap: 8px; }
+  .topbar .icon-button { width: 38px; }
+  .history { gap: 5px; }
+  #start-fresh { padding: 0 9px; }
+  #start-fresh .long { display: none; }
+  #start-fresh .short { display: inline; }
   /* Touch targets grow on small screens; the desktop topbar stays at 32px. */
   .topbar .icon-button, .topbar .theme-toggle { width: 40px; height: 40px; }
   .topbar .ghost-button { height: 40px; }
@@ -1587,6 +1601,8 @@ img.car-art { display: block; width: 100%; height: 100%; min-width: 0; object-fi
   .zoom-pill { height: 30px; padding: 2px; }
   .zoom-pill button { min-width: 24px; height: 24px; font-size: 12px; }
   #zoom-reset { min-width: 38px; padding: 0 5px; }
+  .viewport:has(#viewport-empty:not([hidden])) { aspect-ratio: auto; height: 320px; }
+  .photo-add.empty { aspect-ratio: auto; min-height: 104px; }
   .photo-grid { grid-template-columns: 1fr 1fr; }
   .summary-panel { padding: 12px; }
   .customize-head, .section-head { padding-inline: 12px; }

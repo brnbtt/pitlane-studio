@@ -47,27 +47,17 @@ export function compileFlux(ir, { compact = false } = {}) {
   const prioritized = sortByPriority([...ir.edits, ...ir.rearEdits]);
 
   if (compact) {
-    // FLUX.1-Kontext single-image compact profile (~450-1,100 chars): strictly positive, front-loaded.
-    const editClauses = prioritized.map((e) => lowerImageRefs(e.short));
+    // FLUX.1-Kontext single-image compact profile (~450-1,800 chars): strictly positive, front-loaded.
+    const rearIds = new Set(ir.rearEdits.map(({ id }) => id));
+    const editClauses = prioritized.map((e) => lowerImageRefs(rearIds.has(e.id) ? `${e.short} on the rear bumper` : e.short));
     const opener = ir.scene === 'original'
       ? `Edit the car in image 1 in place with these exact customizations: ${editClauses.join('; ')}.`
       : `Transform the car from image 1 with these exact customizations: ${editClauses.join('; ')}.`;
 
-    const details = [];
-    // Include fuller positive wording for high-impact visual edits when short enough
-    const detailCap = 520;
-    let detailLen = 0;
-    for (const edit of prioritized) {
-      const sentence = lowerImageRefs(edit.positive);
-      if (detailLen + sentence.length <= detailCap) {
-        details.push(sentence);
-        detailLen += sentence.length + 1;
-      }
-    }
-
+    const plateLine = applyQuotes(ir.plates.positiveTemplate, quote);
     const sceneLine = ir.scene === 'studio'
-      ? `Set the car inside a ${ir.sceneSpec.short}. ${applyQuotes(ir.plates.positiveTemplate, quote)}`
-      : `${lowerImageRefs(ir.sceneSpec.positive)}`;
+      ? `Set the car inside a ${ir.sceneSpec.short}. ${plateLine}`
+      : `${lowerImageRefs(ir.sceneSpec.positive)} ${plateLine}`;
 
     const vehicleLine = formatVehicleFlux(ir);
     const preserveBits = [
@@ -80,6 +70,20 @@ export function compileFlux(ir, { compact = false } = {}) {
     const fixLine = ir.fixes.length
       ? `Refinements: ${ir.fixes.map((f) => applyQuotes(f.positive, quote)).join(' ')}`
       : '';
+
+    // Fuller wording for the high-impact edits, as far as it fits. Kontext reads about 512 tokens, and
+    // the preservation and correction lines come last, so extra detail must never push them out.
+    const fixedLength = [opener, sceneLine, vehicleLine, preserveBits.join(' '), fixLine].join(' ').length;
+    const detailCap = Math.min(520, 1800 - fixedLength);
+    const details = [];
+    let detailLen = 0;
+    for (const edit of prioritized) {
+      const sentence = lowerImageRefs(edit.positive);
+      if (detailLen + sentence.length <= detailCap) {
+        details.push(sentence);
+        detailLen += sentence.length + 1;
+      }
+    }
 
     const prompt = [opener, details.join(' '), sceneLine, vehicleLine, preserveBits.join(' '), fixLine]
       .filter(Boolean)

@@ -2,7 +2,7 @@
   "version": 1,
   "dataDriven": {
     "paint": {
-      "positive": "Repaint all body-colored panels in {brief} ({hex}), including mirror caps, door handles, fuel flap, and painted bumper parts, keeping factory black, chrome, and textured trim unchanged.",
+      "positive": "Repaint all body-colored panels in {brief} ({hex}), including the fuel flap and painted bumper parts, keeping factory black, chrome, and textured trim unchanged.",
       "short": "{brief} ({hex}) body paint"
     },
     "rim": {
@@ -63,15 +63,15 @@
     },
     "tint": {
       "keep": {
-        "positive": "Keep every window at its exact photographed clarity or tint shade across front doors, rear doors, quarter glass, and rear window.",
+        "positive": "Keep every side window the car has, and the rear window, at its exact photographed clarity or tint shade.",
         "guard": "Do not lighten, darken, or remove film; keep rear window as glass."
       },
       "light": {
-        "positive": "Tint all side windows (front/rear doors, mirror-corner glass, rear-pillar quarter glass, far-side glass) and rear window evenly in 35% smoke film, dimming seats to muted gray while keeping the windshield at photographed clarity.",
+        "positive": "Tint every side window the car has (door, mirror-corner, quarter, and far-side glass) and the rear window evenly in 35% smoke film, dimming seats to muted gray while keeping the windshield at photographed clarity.",
         "guard": "Match quarter glass and front doors evenly; leave windshield untouched."
       },
       "dark": {
-        "positive": "Tint all side windows (front/rear doors, mirror-corner glass, rear-pillar quarter glass, far-side glass) and rear window evenly in deep 15% limousine film, concealing seats beneath glossy {sceneReflections} while keeping the windshield at photographed clarity.",
+        "positive": "Tint every side window the car has (door, mirror-corner, quarter, and far-side glass) and the rear window evenly in deep 15% limousine film, concealing seats beneath glossy {sceneReflections} while keeping the windshield at photographed clarity.",
         "guard": "Keep front doors and quarter glass equally opaque; leave windshield untouched."
       }
     },
@@ -153,6 +153,10 @@
           "positive": "Mount a {finish} GT wing on two compact swan-neck uprights near the trunk trailing edge, curved blade and flat endplates inside taillight width and well below roofline (~1/3 up rear glass).",
           "guard": "Keep below roofline and within taillight width in every view."
         },
+        "bed": {
+          "positive": "Mount a {finish} GT wing on two compact uprights fixed to the bed rails just ahead of the tailgate, curved blade and flat endplates inside bed width and below the cab roofline.",
+          "guard": "Keep below the cab roofline and within bed width in every view."
+        },
         "tailgate": {
           "positive": "Fit a low-profile {finish} sport tailgate spoiler flush on the top hatch edge above rear glass with shallow upturn and tapered corners.",
           "guard": "Flush behind roof-to-hatch seam; no uprights or endplates."
@@ -199,6 +203,10 @@
       "positive": "Replace solely the alloy face inside the photographed rim edge, keeping photographed tire sidewall, tread, outer diameter, and ground contact intact.",
       "guard": "Replace spokes completely while leaving tire untouched."
     },
+    "faceOnlyStyledTire": {
+      "positive": "Replace solely the alloy face inside the photographed rim edge, keeping photographed sidewall height, tread width, outer diameter, and ground contact intact.",
+      "guard": "Replace spokes completely; the tire changes only in its requested sidewall style."
+    },
     "keepDesign": "Keep the photographed spoke design scaled cleanly to the specified rim diameter.",
     "designDrawing": {
       "positive": "Copy exact spoke count and geometry from {imageRef} as photorealistic alloy wheels in perspective.",
@@ -217,7 +225,7 @@
     }
   },
   "product": {
-    "wheels": "Replace every wheel face with the exact wheel from {imageRef}, matching spokes, lip, center cap, and finish in perspective.",
+    "wheels": "Replace every wheel face with the exact wheel from {imageRef}, matching spokes, lip, and center cap in perspective, in {finishOrOriginal}.",
     "front": "Fit the exact front lip/splitter from {imageRef} along the lower front bumper edge.",
     "skirts": "Fit the exact side skirts from {imageRef} along both sills between the wheel arches.",
     "diffuser": "Fit the exact rear diffuser from {imageRef} centered under the rear bumper, keeping exhaust outlets.",
@@ -252,6 +260,11 @@
       "short": "bare clean bumpers",
       "guard": "Do not add any plate, holder, bracket, or lettering."
     },
+    "unknown": {
+      "positive": "Keep both bumpers exactly as photographed, plate area included, so a bare bumper stays bare.",
+      "short": "bumpers as photographed, bare where bare",
+      "guard": "Do not add any plate, holder, bracket, or lettering."
+    },
     "original": {
       "positive": "Keep all license plates exactly as photographed.",
       "short": "photographed plates intact",
@@ -259,6 +272,16 @@
     }
   },
   "observed": {
+    "mirrors": {
+      "body": "Mirror caps are body-colored in the photos, so paint them too, with any door handles that share the body color.",
+      "black": "Mirror caps are black in the photos and stay black, and so do door handles that are black in the photos.",
+      "unknown": "Paint mirror caps and door handles only where the photos show body color."
+    },
+    "sills": {
+      "body": "Side sills are body-colored in the photos, so paint them too.",
+      "black": "Side sills are black in the photos and stay black."
+    },
+    "decals": "Any photographed stripe or decal keeps its own color.",
     "roof": {
       "bodySame": "Keep the photographed body-color roof matched to factory body paint.",
       "bodyRepainted": "Repaint the photographed body-color roof panel in {brief} ({hex}) to match the painted body.",
@@ -277,11 +300,12 @@
     "platePresent": { "positive": "Replace every photographed plate with the matte black {quote}PITLANE{quote} plate at exact size and position, keeping bare bumpers bare.", "guard": "Never leave an original plate or add one to a bare bumper." },
     "plateNone": { "positive": "Keep both front and rear bumpers completely bare and clean as photographed.", "guard": "Remove any added plate, lettering, or bracket." },
     "plateOriginal": "Keep all photographed license plates completely intact as in Image 1.",
-    "wheels": { "positive": "Match exact specified rim diameter, tire sidewall height, and wheel design on every wheel.", "guard": "Never enlarge wheels or thin sidewalls." },
+    "wheels": { "positive": "Match exact specified rim diameter, tire sidewall height, and wheel design on every wheel.", "guard": "Never deviate from the specified sizes." },
     "frame": { "positive": "Match Image 1's exact framing, crop, camera distance, and vehicle scale.", "guard": "Do not zoom out, shrink, or recenter." },
     "frameStudio": "Frame the complete car cleanly across all four studio panels at consistent scale and balanced margins.",
     "parts": "Apply every requested modification accurately in its exact mounting place with specified shape, color, and finish.",
-    "extra": "Keep all unmodified panels, trim, lamps, badges, glass, wheel proportions, and surroundings faithful to the photos."
+    "extra": "Keep all unmodified panels, trim, lamps, badges, and glass, and the surroundings, faithful to the photos.",
+    "extraStudio": "Keep all unmodified panels, trim, lamps, badges, and glass faithful to the photos."
   },
   "layouts": {
     "preview": { "positive": "Deliver one clean studio photo matching Image 1's exact angle, framing, and visible sides.", "short": "single studio photo matching Image 1's angle", "guard": "No extra views, borders, or overlays." },
@@ -291,9 +315,9 @@
     "studioViews": { "positive": "Create a fresh 16:9 2×2 studio photo shoot using the photos strictly as vehicle reference, rendering all four panels at unified camera height, focal length, matching car height, and ~10% studio margin.", "short": "fresh 16:9 2×2 studio shoot from all four angles", "guard": "Redraw all four panels cleanly with no repeated/mirrored angles or captions." }
   },
   "shared": {
-    "identity": { "positive": "Preserve exact vehicle identity, generation, trim, door count, seams, grille, lamps, glass, badges, center caps, roof antenna, and wipers.", "guard": "Never substitute another car, drop the antenna, or invent badge letters." },
-    "proportions": { "positive": "Preserve real-world proportions (length, height, wheelbase, overhangs, wheel-to-body ratio, track width) with natural optics.", "guard": "Never stretch, toy-scale, or wide-angle distort." },
-    "sharpness": { "positive": "Render crisp photographic detail on round rims, sharp spokes, lug nuts, tire sidewalls, and authentic badges.", "guard": "Avoid warped rims, melted spokes, or smeared badges." },
+    "identity": { "positive": "Preserve exact vehicle identity, generation, trim, door count, seams, grille, lamps, glass, badges,{centerCaps} roof antenna, and wipers.", "guard": "Never substitute another car, drop the antenna, or turn a photographed emblem into a brand logo; copy its photographed shape even when it is unclear." },
+    "proportions": { "positive": "Preserve real-world proportions ({kept}) with natural optics.", "guard": "Never stretch, toy-scale, or wide-angle distort." },
+    "sharpness": { "positive": "Render crisp photographic detail on round rims, sharp spokes, lug nuts, and tire sidewalls.", "guard": "Avoid warped rims, melted spokes, or smeared badges." },
     "detailSheet": "Image {index} is a multi-photo detail reference sheet of this same car; use it solely to verify authentic details while following the requested layout."
   }
 }

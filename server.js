@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import decodeHeic from 'heic-decode';
 // Upload limits and the final frame are read once at startup; changing them needs a restart.
 import { FINAL_FRAME, MAX_DECISION_PHOTOS, MAX_EDIT_IMAGES, MAX_GPT_EDIT_IMAGES, MAX_PHOTO_BYTES, MAX_REFERENCE_PHOTOS, PHOTO_TYPES } from './public/catalog.js';
-import { layoutCells } from './public/views.js';
+import { finalModes, layoutCells } from './public/views.js';
 import { azureHeaders } from './azure-auth.js';
 import { decisionLabCatalog, decisionListCost, decisionService, labDecisionConfigured, labDecisionModel, vehicleRecognitionConfigured, vehicleRecognitionModel } from './decision-models.js';
 import { catalogMakeModels, catalogMakeNames, identifyPart, identifyVehicle, verifyRender } from './vehicle.js';
@@ -54,7 +54,9 @@ const prefix = useMai ? 'AZURE_MAI' : 'AZURE_OPENAI';
 const azureApiKey = process.env[`${prefix}_API_KEY`]?.trim();
 const azureResource = process.env[`${prefix}_RESOURCE`]?.trim() || '';
 const azureDeployment = process.env[`${prefix}_DEPLOYMENT`]?.trim() || (useMai ? 'MAI-Image-2.7' : '');
-const useAzure = Boolean(azureResource || azureDeployment || azureApiKey);
+// An AZURE_OPENAI_RESOURCE without a deployment can serve the model lab alone, so it does not take the
+// studio away from a direct OpenAI key.
+const useAzure = useMai || Boolean(azureDeployment || (!apiKey && (azureResource || azureApiKey)));
 const provider = useAzure ? 'Azure AI Foundry' : 'OpenAI';
 const finalModel = useAzure ? azureDeployment : process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2';
 const imageQuality = process.env.IMAGE_QUALITY?.trim() || 'low';
@@ -70,6 +72,8 @@ const usesSharedAccess = sharedFoundry || sharedRecognition || (devModelsEnabled
 const sharedFinal = process.env.PITLANE_SHARED_FINAL?.trim() || 'MAI-Image-2.7';
 const sharedDecision = 'Microsoft-Decision-1.1';
 const sharedDecisionIds = [sharedDecision, 'gpt-6-luna'];
+
+const FINAL_MODES = finalModes(MAX_DECISION_PHOTOS);
 
 // Any flat kebab-case file directly inside public/ with one of these extensions is served.
 const assetTypes = new Map([
@@ -216,6 +220,37 @@ async function normalizeFinalPng(bytes) {
   return image.autoOrient().png().toBuffer();
 }
 
+// Drops the EXIF, XMP and IPTC segments of a JPEG without touching its pixels or its color profile.
+function withoutPhotoTags(bytes) {
+  const kept = [bytes.subarray(0, 2)];
+  let at = 2;
+  while (at + 4 <= bytes.length && bytes[at] === 0xff) {
+    // A marker may be padded with any number of extra 0xff bytes.
+    if (bytes[at + 1] === 0xff) {
+      at += 1;
+      continue;
+    }
+    if (bytes[at + 1] === 0xda) break;
+    const end = at + 2 + bytes.readUInt16BE(at + 2);
+    if (bytes[at + 1] !== 0xe1 && bytes[at + 1] !== 0xed) kept.push(bytes.subarray(at, end));
+    at = end;
+  }
+  kept.push(bytes.subarray(at));
+  return Buffer.concat(kept);
+}
+
+// An in-place edit comes back at the model's own size, a few pixels off the photo's aspect ratio.
+// Snap it to that ratio so Compare lines up, at the resolution the model delivered. A result in
+// another ratio is left alone: forcing it to fit would stretch the car.
+const ASPECT_TOLERANCE = 0.02;
+async function matchPhotoAspect(bytes, { width, height }, photoSize) {
+  const ratio = photoSize.width / photoSize.height;
+  const drift = Math.abs(width / height / ratio - 1);
+  const target = Math.max(1, Math.round(width / ratio));
+  if (drift > ASPECT_TOLERANCE || target === height) return normalizeFinalPng(bytes);
+  return sharp(bytes).resize(width, target, { fit: 'fill' }).png().toBuffer();
+}
+
 async function bundleReferencePhotos(photos, readBuffer) {
   const width = 2304;
   const height = 1296;
@@ -277,16 +312,15 @@ async function requireFoundryApproval() {
   try {
     return await approvedFoundryToken();
   } catch (error) {
-    if (error.status === 502) throw new RequestError(502, error.message);
+    if (error.state === 'offline') throw new RequestError(503, 'The Foundry relay could not be reached. Check the connection and try again.');
     throw new RequestError(403, 'This workstation needs approval for Foundry. Check access status in the sidebar.');
   }
 }
 
 async function renderCar(req, res, mode) {
   const lab = mode === 'lab';
-  const shared = sharedFoundry;
   let relayKey;
-  if (shared) relayKey = await requireFoundryApproval();
+  if (sharedFoundry && !lab) relayKey = await requireFoundryApproval();
   else if (!lab) {
     const issue = configurationIssue();
     if (issue) throw new RequestError(503, issue);
@@ -296,8 +330,11 @@ async function renderCar(req, res, mode) {
   const output = form.get('output') ?? 'sheet';
   if (!['preview', 'sheet'].includes(output)) throw new RequestError(400, 'Choose a valid render mode.');
   const override = lab && form.has('image-model');
-  let service = override && !shared ? modelLabService(form.get('image-model')) : defaultImageService;
-  if (shared) {
+  // A lab model with its own credentials (Ideogram, for example) works even when the studio itself
+  // renders through the shared relay.
+  let service = override ? modelLabService(form.get('image-model')) : defaultImageService;
+  if (sharedFoundry && (!override || !service)) {
+    relayKey ??= await requireFoundryApproval();
     const selected = sharedImageModel(override ? form.get('image-model') : sharedFinal);
     service = selected && { ...selected, relay: true, key: relayKey, url: `${foundryRelay}/api/render` };
   }
@@ -332,13 +369,18 @@ async function renderCar(req, res, mode) {
     throw new RequestError(400, 'A multi-view final requires one source layout and its photographed angles.');
   }
 
-  const designs = form.getAll('design');
+  let designs = form.getAll('design');
   if (designs.length > 1) throw new RequestError(400, 'Send at most one wheel design drawing.');
   let products = form.getAll('product');
   let productParts = form.getAll('product-part');
-  if (form.get('rear-visible') === 'off') {
-    const kept = productParts.map((id, index) => ({ id, file: products[index] }))
-      .filter(({ id }) => !catalog.categories.find((category) => category.id === id)?.rearFaceOnly);
+  // A product the view cannot show has no edit in the prompt, so its photo stays home too.
+  const rearHidden = form.get('rear-visible') === 'off';
+  const frontOnly = form.get('front-only') === 'on';
+  if (rearHidden || frontOnly) {
+    const kept = productParts.map((id, index) => ({ id, file: products[index] })).filter(({ id }) => {
+      const category = catalog.categories.find((entry) => entry.id === id);
+      return !((rearHidden && category?.rearFaceOnly) || (frontOnly && category?.rearOnly));
+    });
     productParts = kept.map(({ id }) => id);
     products = kept.map(({ file }) => file);
   }
@@ -385,19 +427,33 @@ async function renderCar(req, res, mode) {
     referenceSizes.push(metadata);
   }
 
-  // Rotate the main photo once when EXIF carries orientation, dropping camera/GPS tags.
+  // Rotate every photo whose EXIF carries an orientation (a model that ignores EXIF would see a phone
+  // portrait lying on its side) and take the camera and GPS tags out of the rest, so the place a
+  // client's car was photographed never leaves this machine.
   const mainIndex = layouts.length;
-  if (referenceSizes[mainIndex]?.orientation > 1) {
+  for (const [index, original] of photos.entries()) {
+    const { orientation, exif, xmp, iptc, width, height } = referenceSizes[index];
+    const turned = orientation > 1;
+    if (!turned && !(original.type === 'image/jpeg' && (exif || xmp || iptc))) continue;
     try {
-      const { data, info } = await sharp(await readBuffer(photos[mainIndex])).rotate()
-        .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 92 }).toBuffer({ resolveWithObject: true });
-      const rotated = new File([data], photos[mainIndex].name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
-      bufferCache.set(rotated, data);
-      photos[mainIndex] = rotated;
-      referenceSizes[mainIndex] = { width: info.width, height: info.height, orientation: 1 };
+      const bytes = await readBuffer(original);
+      const type = original.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      let data;
+      let size = { width, height };
+      if (turned) {
+        const upright = sharp(bytes).autoOrient().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true });
+        ({ data, info: size } = await (type === 'image/png' ? upright.png() : upright.jpeg({ quality: 92 })).toBuffer({ resolveWithObject: true }));
+      } else {
+        data = withoutPhotoTags(bytes);
+      }
+      const prepared = new File([data], `${original.name.replace(/\.\w+$/, '')}.${type === 'image/png' ? 'png' : 'jpg'}`, { type });
+      bufferCache.set(prepared, data);
+      photos[index] = prepared;
+      designs = designs.map((file) => (file === original ? prepared : file));
+      products = products.map((file) => (file === original ? prepared : file));
+      referenceSizes[index] = { width: size.width, height: size.height, orientation: 1 };
     } catch {
-      throw new RequestError(400, 'Could not read the main photo. Load it again.');
+      throw new RequestError(400, 'Could not read one of the photos. Load it again.');
     }
   }
 
@@ -426,9 +482,9 @@ async function renderCar(req, res, mode) {
   // Build exact 1-based forward image manifest matching the final `photos` array sent to the model.
   const images = photos.map((file, idx) => {
     const index = idx + 1;
-    if (idx < layouts.length) return { index, role: 'layout', label: '2×2 source sheet to edit in place' };
+    if (idx < layouts.length) return { index, role: 'layout', label: plan ? '2×2 source sheet to edit in place' : `Source sheet with ${1 + angles.length} photographed panels to edit in place` };
     if (idx === mainIndex) return { index, role: 'primary', label: 'Primary car photo' };
-    if (file === detailFile) return { index, role: 'detail-sheet', label: 'Detail-only reference sheet (do not copy its layout)' };
+    if (file === detailFile) return { index, role: 'detail-sheet', label: 'Detail reference sheet, for vehicle details only' };
     if (designs.includes(file)) return { index, role: 'wheel-design', label: 'Wheel spoke design drawing' };
     const prodIdx = products.indexOf(file);
     if (prodIdx >= 0) {
@@ -453,17 +509,17 @@ async function renderCar(req, res, mode) {
     });
     const profile = resolveProfile(service, { originalScene });
     compiled = compilePrompt(ir, profile);
-    console.log(`Prompt [${profile}] (${compiled.prompt.length} chars) · Plates: ${ir.plates}`);
+    console.log(`Prompt [${profile}] (${compiled.prompt.length} chars) · Plates: ${ir.plates.mode}`);
   } catch (error) {
     if (error.status) throw new RequestError(error.status, error.message);
     throw error;
   }
 
-  const sourceSize = referenceSizes[0];
   // Single-photo renders keep the photo's natural aspect ratio (no letterbox bars on input or
   // black pillarbox bars on output). Four-view and studio-view sheets still frame a 16:9 layout.
   const gptSingle = service.family === 'gpt' && output === 'sheet' && !originalScene && !plan && !multiView;
   const gptOriginal = service.family === 'gpt' && originalScene;
+  const wideSheet = service.family === 'gpt' && output === 'sheet' && Boolean(plan || multiView);
   if (output === 'sheet' && !originalScene && (plan || multiView)) {
     try {
       const source = await frameFinalPng(await readBuffer(photos[0]));
@@ -475,6 +531,7 @@ async function renderCar(req, res, mode) {
       throw new RequestError(400, 'Could not open the main image for the 16:9 final. Choose it again.');
     }
   }
+  const photoSize = referenceSizes[mainIndex];
   // Ideogram 4.6 bills inputs above 2048x2048 pixels at the 4K tier ($0.06-$0.60 instead of $0.03-$0.22).
   const primarySize = referenceSizes[0];
   const primaryPixels = (primarySize?.width ?? 0) * (primarySize?.height ?? 0);
@@ -495,7 +552,10 @@ async function renderCar(req, res, mode) {
 
   const primaryName = multiView ? 'source-layout' : 'car';
   report({ message: 'Waiting for the image service…' });
-  const size = (gptSingle || gptOriginal) && !service.relay ? gptSizeFor(referenceSizes[mainIndex]) : undefined;
+  // The deployed relay only accepts its own size list, so shared renders stay on "auto".
+  const size = service.relay ? undefined
+    : gptSingle || gptOriginal ? gptSizeFor(referenceSizes[mainIndex], model)
+      : wideSheet && gptTakesAnySize(model) ? '1536x864' : undefined;
   let { png, usage, seconds } = await renderInCloud({
     service,
     prompt: compiled.prompt,
@@ -522,9 +582,7 @@ async function renderCar(req, res, mode) {
   const cost = estimateImageCost(model, usage, nativeSize, referenceSizes);
   if (originalScene) {
     try {
-      const { width, height } = sourceSize;
-      const swap = (sourceSize.orientation ?? 1) >= 5;
-      png = await sharp(png).resize(swap ? height : width, swap ? width : height, { fit: 'fill' }).png().toBuffer();
+      png = await matchPhotoAspect(png, nativeSize, photoSize);
     } catch {
       throw new RequestError(502, 'The image service returned an unreadable image.');
     }
@@ -573,9 +631,18 @@ async function photosForSharedGpt(photos, readBuffer) {
   return ready;
 }
 
-function gptSizeFor({ width, height, orientation } = {}) {
+// gpt-image-2 and newer take any size in multiples of 16 with a ratio up to 3:1; the earlier models
+// only know 3:2, 2:3 and 1:1. https://developers.openai.com/api/docs/guides/image-generation
+const gptTakesAnySize = (model) => /gpt-image-(?:[2-9]|\d{2})/i.test(model);
+const GPT_PIXELS = 1536 * 1024;
+const multipleOf16 = (value) => Math.round(value / 16) * 16;
+function gptSizeFor({ width, height } = {}, model = '') {
   if (!width || !height) return 'auto';
-  const ratio = (orientation ?? 1) >= 5 ? height / width : width / height;
+  const ratio = width / height;
+  if (gptTakesAnySize(model)) {
+    const safe = Math.min(2.9, Math.max(1 / 2.9, ratio));
+    return `${multipleOf16(Math.sqrt(GPT_PIXELS * safe))}x${multipleOf16(Math.sqrt(GPT_PIXELS / safe))}`;
+  }
   if (ratio >= 1.2) return '1536x1024';
   if (ratio <= 1 / 1.2) return '1024x1536';
   return '1024x1024';
@@ -668,13 +735,17 @@ async function renderInCloud({ service, prompt, negativePrompt, photos, model, p
       }
       if (service.azure && response.status === 404) throw new RequestError(502, `Azure could not find the image deployment “${model}”. Check the resource and deployment names in .env.`);
       if ([401, 403].includes(response.status)) throw new RequestError(502, 'Check the studio API key and its image model access.');
-      if (response.status === 429) throw new RequestError(429, 'The image service is at its limit. Wait a minute and try again.');
-      if (response.status === 400) {
-        const reason = service.relay ? (await response.json().catch(() => null))?.error : null;
-        if (typeof reason === 'string' && reason && reason.length <= 200) throw new RequestError(422, `The image service declined the edit: ${reason}`);
-        throw new RequestError(422, 'The image service declined the edit. Check the photo and configured model.');
+      const failure = await upstreamFailure(response);
+      if (response.status === 429) {
+        // The relay answers 429 both for a busy minute and for a used-up daily allowance.
+        throw new RequestError(429, (service.relay && failure.reason) || 'The image service is at its limit. Wait a minute and try again.');
       }
-      throw upstreamError('The image service', await upstreamFailure(response));
+      if ([400, 413, 422].includes(response.status)) {
+        throw new RequestError(422, failure.reason
+          ? `The image service declined the edit: ${failure.reason}`
+          : 'The image service declined the edit. Check the photo and configured model.');
+      }
+      throw upstreamError('The image service', failure);
     }
     result = await response.json();
   } catch (error) {
@@ -689,15 +760,15 @@ async function renderInCloud({ service, prompt, negativePrompt, photos, model, p
     if (typeof item.url !== 'string' || !/^https:\/\//i.test(item.url)) {
       throw new RequestError(502, 'Ideogram returned no downloadable image. Try again.');
     }
-    let download;
+    let bytes;
     try {
-      download = await fetch(item.url, { signal: AbortSignal.timeout(60_000) });
+      const download = await fetch(item.url, { signal: AbortSignal.timeout(60_000) });
+      if (!download.ok) throw new Error(`Ideogram download answered ${download.status}`);
+      bytes = Buffer.from(await download.arrayBuffer());
     } catch (error) {
       if (error.name === 'TimeoutError') throw new RequestError(504, 'Downloading the Ideogram image timed out. Try again.');
       throw new RequestError(502, 'Could not download the edited image from Ideogram.');
     }
-    if (!download.ok) throw new RequestError(502, 'Could not download the edited image from Ideogram.');
-    let bytes = Buffer.from(await download.arrayBuffer());
     try {
       const meta = await sharp(bytes).metadata();
       if (meta.format !== 'png') bytes = await sharp(bytes).png().toBuffer();
@@ -778,12 +849,16 @@ async function recognizeVehicle(req, res, mode) {
 }
 
 async function checkRender(req, res, mode) {
-  const form = await readForm(req, MAX_PHOTO_BYTES + 64 * 1024, 'The render image exceeds 8 MB.', 'Send the rendered image.');
+  const form = await readForm(req, 2 * MAX_PHOTO_BYTES + 64 * 1024, 'The render and its source photo exceed 16 MB.', 'Send the rendered image.');
   const { lab, service, stats, onDecision } = await resolveDecisionContext(
     mode, form, 'Configure a decision model in .env and restart to check a render.'
   );
   const photo = form.get('photo');
+  const source = form.get('source');
   assertValidPhotos([photo], { invalidMessage: 'Send the rendered JPEG, PNG or WebP image.', tooLargeMessage: 'The render image exceeds 8 MB.' });
+  assertValidPhotos([source], { invalidMessage: 'Send the photo or source sheet the render was made from.', tooLargeMessage: 'The source photo exceeds 8 MB.' });
+  const final = String(form.get('final') ?? 'edit');
+  if (!FINAL_MODES.includes(final)) throw new RequestError(400, 'Choose a valid final render.');
   let result;
   try {
     let parts = [];
@@ -796,9 +871,10 @@ async function checkRender(req, res, mode) {
     } catch { parts = []; }
     const plateAnswer = String(form.get('plates') ?? '');
     const plates = ['front', 'rear', 'both', 'none'].includes(plateAnswer) ? plateAnswer : null;
-    result = await verifyRender({ file: photo, build: form.get('build') ?? '', parts, plates, service, onDecision });
+    result = await verifyRender({ file: photo, source, final, build: form.get('build') ?? '', parts, plates, service, onDecision });
   } catch (error) {
     if (error.status) throw new RequestError(error.status, error.message);
+    console.error('Render check failed:', error);
     throw new RequestError(502, 'The decision model could not check this render.');
   }
   sendJson(res, 200, { ...result, decisionLab: lab ? stats : undefined });
@@ -874,6 +950,7 @@ const server = createServer(async (req, res) => {
     const portSuffix = server.address().port === 80 ? '' : `:${server.address().port}`;
     const allowedHosts = [`127.0.0.1${portSuffix}`, `localhost${portSuffix}`];
     if (!allowedHosts.includes(String(req.headers.host || '').toLowerCase())) throw new RequestError(403, 'Use the local studio address.');
+    if (!URL.canParse(req.url, 'http://localhost')) throw new RequestError(400, 'That address is not valid.');
     const url = new URL(req.url, 'http://localhost');
     const { pathname } = url;
     if (req.method === 'HEAD') req.method = 'GET';
@@ -943,7 +1020,7 @@ const server = createServer(async (req, res) => {
         labDecisionEnabled: devModelsEnabled && (sharedLabRecognition ? approved : labDecisionConfigured),
         provider: sharedFoundry ? 'Azure AI Foundry' : provider,
         model: sharedFoundry ? sharedFinal : finalModel,
-        acceptsWebp: !useMai && !sharedFoundry,
+        acceptsWebp: sharedFoundry ? sharedImageModel(sharedFinal)?.family === 'gpt' : !useMai,
         setupMessage,
         access,
         approvalRequiredForImages: sharedFoundry

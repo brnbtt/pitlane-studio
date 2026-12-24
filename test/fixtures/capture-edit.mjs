@@ -5,6 +5,12 @@ const portrait = await sharp(Buffer.from([255, 0, 0, 0, 0, 255]), {
   raw: { width: 1, height: 2, channels: 3 }
 }).png().toBuffer();
 const portraitJpeg = await sharp(portrait).jpeg().toBuffer();
+// A test that cares about the result's size names the car "Result 1500x1000".
+async function editResult(prompt) {
+  const [, width, height] = /Result (\d+)x(\d+)/.exec(prompt) ?? [];
+  if (!width) return portrait;
+  return sharp({ create: { width: Number(width), height: Number(height), channels: 3, background: 'red' } }).png().toBuffer();
+}
 
 // Stand-in for the decision model and the car catalog, so tests never reach the network.
 // Answers use the option key whose description matches the wanted label, like Jev does.
@@ -24,9 +30,9 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
       ? Object.fromEntries(request.questions.map(({ name, choices }) => [name, { criteria: Object.fromEntries((choices ?? []).map(({ value, description }) => [value, description])) }]))
       : request.questions;
     let answers;
-    if (Object.keys(questions).every((key) => key.startsWith('angle_'))) {
+    if (Object.keys(questions).every((key) => key.startsWith('angle_') || ['mirrors', 'sills'].includes(key))) {
       answers = {};
-    } else if (questions.plate && questions.parts) {
+    } else if (questions.parts) {
       // The render check: only the plate defect is reported, so a fix can be asserted.
       answers = {
         parts: { type: 'noul', noul: 0.1 },
@@ -76,6 +82,8 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     for (const name of Object.keys(questions).filter((key) => key.startsWith('angle_'))) {
       answers[name] = { type: 'choice', choice: name === 'angle_0' ? 'front34' : 'rear34', confidence: name === 'angle_1' ? 0.35 : 0.9, probabilities: {} };
     }
+    if (questions.mirrors) answers.mirrors = { type: 'noul', noul: 0.4 };
+    if (questions.sills) answers.sills = { type: 'choice', choice: 'body', confidence: 0.9, probabilities: {} };
     if (lunaDecision) {
       const native = Object.entries(answers).map(([name, { type, noul, probabilities, ...rest }]) => type === 'noul'
         ? { name, type: 'predicate', probability: noul }
@@ -144,9 +152,13 @@ globalThis.fetch = async (url, { body, headers } = {}) => {
     const center = await image.extract({ left: Math.floor(width / 2), top: Math.floor(height / 2), width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     return { color: center.toString('hex'), width, height };
   }));
-  process.send({ images, prompt: edit.prompt, model: edit.model, quality: edit.quality, size: edit.size, hostname, pathname });
+  const tags = await Promise.all(inputs.map(async (bytes) => {
+    const { exif, iptc, orientation } = await sharp(bytes).metadata();
+    return { exif: Boolean(exif), iptc: Boolean(iptc), orientation: orientation ?? 1 };
+  }));
+  process.send({ tags, images, prompt: edit.prompt, model: edit.model, quality: edit.quality, size: edit.size, hostname, pathname });
   const usage = hostname === 'gpt-fixture.openai.azure.com'
     ? { input_tokens_details: { text_tokens: 100, image_tokens: 1000 }, output_tokens: 200 }
     : undefined;
-  return Response.json({ data: [{ b64_json: portrait.toString('base64') }], usage });
+  return Response.json({ data: [{ b64_json: (await editResult(edit.prompt)).toString('base64') }], usage });
 };

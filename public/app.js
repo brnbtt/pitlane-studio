@@ -78,14 +78,22 @@ let engine = {
   message: ''
 };
 let detectingVehicle = false;
-let photoCheckPending = false;
+// The read to run once the current one ends: '' (none), 'check' (the photo set) or 'full' (the car).
+let nextDetection = '';
+// Photos loaded before the studio knew it could read them: they are read as soon as it can.
+let unreadPhotos = false;
 let vehicleDetected = false;
+// Set while the name on screen was typed by hand, even over a detected one.
+let vehicleTyped = false;
 let vehicleExpanded = false;
 let bodyTouched = false;
 let photosMismatch = false;
 let platesSeen = null;
 let roofSeen = null;
 let tintSeen = null;
+// Whether mirrors, handles and sills share the body color, so a repaint treats them as this car does.
+let mirrorsSeen = null;
+let sillsSeen = null;
 let photosOverride = false;
 const SAME_MODEL_MIN = 0.35;
 const sameModelVerdict = (score) => Number.isFinite(score) && score < SAME_MODEL_MIN && !photosOverride;
@@ -277,7 +285,7 @@ const productUploads = createProductUploads({
   partRows,
   toggleName,
   isRendering: () => rendering,
-  canIdentifyPart: () => Boolean(engine),
+  canIdentifyPart: () => recognitionAvailable(),
   getLab: foundryLab,
   onChange: () => options.dispatchEvent(new Event('change'))
 });
@@ -324,27 +332,15 @@ const partKey = (category) => {
 };
 const currentParts = () => Object.fromEntries(categories.map((category) => [category.id, partKey(category)]));
 
-const buildText = () => {
-  const changed = Object.entries(currentParts())
-    .filter(([, value]) => value !== 'original')
-    .map(([id, value]) => {
-      const category = categories.find((entry) => entry.id === id);
-      const option = category?.options.find((choice) => value.startsWith(choice.id));
-      return `${category?.label ?? id} ${option?.label ?? value.replace(/#.*$/, '')}`;
-    });
-  return (changed.length ? changed.join(', ') : 'stock car, no parts changed').slice(0, 160);
-};
-const buildParts = () => Object.entries(currentParts())
-  .filter(([, value]) => value !== 'original')
-  .map(([id]) => ({ label: categories.find((entry) => entry.id === id)?.label ?? id }));
-
 const inspection = createRenderInspection({
-  getRecognitionAvailable: () => engine.recognition,
-  getPlatesSeen: () => platesSeen,
-  getBuildText: buildText,
-  getBuildParts: buildParts,
+  getRecognitionAvailable: () => recognitionAvailable(),
+  getLab: foundryLab,
   isRendering: () => rendering,
-  triggerCorrectionRender: () => renderButton.click()
+  triggerCorrectionRender: () => {
+    if (renderButton.disabled) return false;
+    renderButton.click();
+    return true;
+  }
 });
 
 // ---- Group navigation & guided build ----------------------------------------------------
@@ -409,34 +405,45 @@ resetGroup.addEventListener('click', () => {
   options.dispatchEvent(new Event('change'));
 });
 
-function advanceFrom(panel) {
+function advanceFrom(panel, { focus = false } = {}) {
   panel.open = false;
   const rows = [...panels.querySelectorAll(`details.part[data-group="${panel.dataset.group}"]`)];
   const next = rows[rows.indexOf(panel) + 1];
   if (next) {
     next.open = true;
+    if (focus) next.querySelector('summary').focus({ preventScroll: true });
     requestAnimationFrame(() => next.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     return;
   }
   const nextGroup = groups[groups.findIndex(({ id }) => id === panel.dataset.group) + 1];
   if (!nextGroup) return;
   showGroup(nextGroup.id, { advance: true });
+  if (focus) panels.querySelector(`details.part[data-group="${nextGroup.id}"] summary`)?.focus({ preventScroll: true });
   requestAnimationFrame(() => panels.scrollTo({ top: 0 }));
 }
 
-panels.addEventListener('change', (event) => {
-  if (!event.isTrusted || event.target.type !== 'radio') return;
-  const panel = event.target.closest('details.part');
-  if (panel) advanceFrom(panel);
-});
-
+// A pick by pointer moves on to the next part. Arrow keys also pick every option they pass, so a
+// keyboard moves on with Enter instead; Enter would otherwise submit the form and start a render.
+let pickedByPointer = false;
 let choiceWasChosen = false;
-const rememberChoice = (event) => {
+panels.addEventListener('pointerdown', (event) => {
   const input = event.target.closest?.('.choice')?.querySelector('input[type=radio]');
+  pickedByPointer = true;
   choiceWasChosen = Boolean(input?.checked);
-};
-panels.addEventListener('pointerdown', rememberChoice);
-panels.addEventListener('keydown', rememberChoice);
+});
+panels.addEventListener('keydown', (event) => {
+  pickedByPointer = choiceWasChosen = false;
+  if (event.key !== 'Enter' || !event.target.matches('input[type=radio], input[type=checkbox]')) return;
+  event.preventDefault();
+  const panel = event.target.closest('details.part');
+  if (panel) advanceFrom(panel, { focus: true });
+});
+panels.addEventListener('change', (event) => {
+  if (!event.isTrusted || !pickedByPointer || event.target.type !== 'radio') return;
+  const panel = event.target.closest('details.part');
+  // A part with an extra checkbox (the spoiler's Gloss black) stays open so it can be ticked.
+  if (panel && !panel.querySelector('.choice-toggle')) advanceFrom(panel);
+});
 panels.addEventListener('click', (event) => {
   if (!event.isTrusted || !choiceWasChosen) return;
   const input = event.target.closest?.('.choice')?.querySelector('input[type=radio]');
@@ -578,7 +585,7 @@ function updateVehicleTools() {
 // ---- Render state & controls ------------------------------------------------------------
 
 const buildSignature = () => [...options.querySelectorAll('input:checked')].map(({ name, value }) => `${name}=${value}`).join('&')
-  + `|${bodyStyle.value}|${vehicleName.value.trim()}|${productUploads.productKey()}|${isOriginalScene() ? 'original' : 'studio'}`;
+  + `|${bodyStyle.value}|${vehicleName.value.trim()}|${productUploads.productKey()}|${planKey()}`;
 
 const planKey = () => {
   const mode = planMode();
@@ -588,8 +595,8 @@ const planKey = () => {
   return `${mode}:${[photo, ...references].map((file) => angleChoice.get(file) ?? '').join(',')}`;
 };
 
-const photoKey = () => `${[photo, ...references].map((file) => photoUrls.get(file)).join(',')}`
-  + `|${!isOriginalScene() ? planKey() : ''}`;
+// Which photos, main one first. The final belongs to the build, so changing it never reads as other photos.
+const photoKey = () => [photo, ...references].map((file) => photoUrls.get(file)).join(',');
 
 const otherPhotos = (view) => renderPhotos.has(view) && renderPhotos.get(view) !== photoKey();
 const outdated = (view) => renderBuilds.has(view) && (renderBuilds.get(view) !== buildSignature() || otherPhotos(view));
@@ -659,12 +666,8 @@ function updateControls(message) {
 
   const anglesKnown = !anglesPending() && !anglesUnread();
   const plan = originalScene ? null : viewPlan();
-  const rearViews = (views) => {
-    const rear = shownAngles(views);
-    return rear === null ? null : rear.some((id) => REAR_ANGLES.has(id));
-  };
-  const rearFaceOnly = changes > 0 && fitted.every(({ category }) => category.rearFaceOnly);
-  const sheetHidden = Boolean(rearFaceOnly && photo && rearViews(plan) === false);
+  const unseen = photo ? fitted.filter(({ category }) => hiddenInView(category, shownAngles(plan))).map(({ category }) => category) : [];
+  const sheetHidden = changes > 0 && unseen.length === changes;
 
   const baseBlocked = busy || !engine.ready || !photo || !changes || photosMismatch || sheetHidden;
   renderButton.disabled = baseBlocked || Boolean(plan?.error) || (!originalScene && !anglesKnown);
@@ -680,15 +683,14 @@ function updateControls(message) {
     else if (!engine.ready) message = engine.message;
     else if (!photo) message = '';
     else if (photosMismatch) message = 'Different car models in the photos. Fix the set or use "They are the same car".';
-    else if (sheetHidden) message = 'The exhaust tips sit on the rear bumper, and no view here shows it. Add a rear photo for this render.';
+    else if (sheetHidden) message = `No view here shows the ${unseen.map(({ label }) => label.toLowerCase()).join(' or the ')}. Use a photo of the rear for this render.`;
     else if (angleGateOnly && anglesPending()) message = 'Reading photo angles…';
     else if (angleGateOnly && anglesUnread()) message = 'Choose the angle of each photo.';
     else message = '';
   }
   byId('render-help').textContent = message;
 
-  const rearShown = !photo || rearViews(plan) !== false;
-  const rearMissing = new Set(rearShown ? [] : fitted.filter(({ category }) => category.rearFaceOnly).map(({ category }) => category.id));
+  const rearMissing = new Set(unseen.map(({ id }) => id));
   for (const [id, { panel }] of partRows) panel.classList.toggle('needs-rear', rearMissing.has(id));
   for (const chip of byId('build-summary').querySelectorAll('button[data-category]')) {
     const missing = rearMissing.has(chip.dataset.category);
@@ -1024,6 +1026,13 @@ function viewPlan() {
 }
 
 const REAR_ANGLES = new Set(['rear', 'rear34']);
+// Exhaust tips need a view of the rear; a diffuser still shows as a sliver from the front quarter and
+// the side, but never from straight ahead. With an angle still unknown nothing is called hidden.
+function hiddenInView(category, shown) {
+  if (!shown?.length) return false;
+  if (category.rearFaceOnly) return !shown.some((id) => REAR_ANGLES.has(id));
+  return Boolean(category.rearOnly) && shown.every((id) => id === 'front');
+}
 function shownAngles(plan) {
   if (plan?.panels?.length) return plan.panels.map(({ angle }) => angle?.id).filter(Boolean);
   // Only a sheet shows every photo; Edit photo and Studio show the main photo alone.
@@ -1106,8 +1115,19 @@ function renderPanelPlan() {
   summary.className = `plan-summary ${notice?.[0] ?? ''}`;
 }
 
+// The plates, roof and film belong to the car: they are forgotten with it, not when the main photo or
+// the size of the set changes.
+function forgetCarFacts() {
+  platesSeen = roofSeen = tintSeen = mirrorsSeen = sillsSeen = null;
+}
+
+// Not every read has room to ask about the trim, so a missing answer keeps the last one.
+function rememberTrim(result) {
+  if (typeof result?.mirrors === 'string') mirrorsSeen = result.mirrors;
+  if (typeof result?.sills === 'string') sillsSeen = result.sills;
+}
+
 function photosChanged({ reset = false, showSheet = false, mainChanged = false } = {}) {
-  platesSeen = roofSeen = tintSeen = null;
   cachedLayout = null;
   stageZoom.resetZoom();
   selectPhotos();
@@ -1131,8 +1151,26 @@ function removePhoto(index) {
   const mainChanged = index === mainIndex;
   if (mainIndex >= photos.length || index < mainIndex) mainIndex = Math.max(0, mainIndex - 1);
   photosOverride = false;
+  // After a set with two different cars, whatever was read may belong to the one just removed.
+  const mixed = photosMismatch;
+  const reread = mixed && needsFullRead();
+  if (mixed || !photos.length) forgetCarFacts();
+  if (!photos.length) inspection.resetCheck();
+  // One photo cannot disagree with itself, whatever the next read answers.
+  if (mixed && photos.length === 1) {
+    photosMismatch = false;
+    byId('vehicle-help').classList.remove('error');
+    byId('vehicle-help').textContent = '';
+  }
+  // The detected name was the removed car's: do not leave it on the one that stays.
+  if (reread && mainChanged && vehicleDetected) {
+    vehicleName.value = '';
+    vehicleDetected = false;
+    if (!bodyTouched) bodyStyle.value = '';
+    updateProfileArt();
+  }
   photosChanged({ mainChanged });
-  if (photos.length > 1 && recognitionAvailable()) void detectVehicle({ checkPhotos: true });
+  if ((photos.length > 1 || (photos.length && mixed)) && recognitionAvailable()) void detectVehicle({ checkPhotos: !reread });
   else {
     photosMismatch = false;
     byId('photo-error').textContent = '';
@@ -1166,6 +1204,8 @@ async function loadPhotoFiles(files, { adding = false } = {}) {
     if (adding) photos = [...photos, ...newPhotos];
     else {
       photosMismatch = false;
+      forgetCarFacts();
+      inspection.resetCheck();
       photoUrls.clear();
       photoDetails.clear();
       angleChoice.clear();
@@ -1199,7 +1239,11 @@ async function loadPhotoFiles(files, { adding = false } = {}) {
     loadingPhoto = false;
     updateControls();
   }
-  if (!loaded || !recognitionAvailable() || !photo) return;
+  if (!loaded || !photo) return;
+  if (!recognitionAvailable()) {
+    unreadPhotos = true;
+    return;
+  }
   if (!replaced) void detectVehicle({ checkPhotos: true });
   else if (!vehicleName.value.trim()) void detectVehicle();
   else void detectVehicle({ checkPhotos: true });
@@ -1304,16 +1348,27 @@ function pickVehicle(label) {
   updateControls();
 }
 
+// A name the client typed is never read over; an empty or detected one can be.
+const needsFullRead = () => !vehicleName.value.trim() || (vehicleDetected && !vehicleTyped);
+
 async function detectVehicle({ checkPhotos = false } = {}) {
   if (!photo || !recognitionAvailable()) return;
+  unreadPhotos = false;
   if (detectingVehicle) {
-    if (checkPhotos) photoCheckPending = true;
+    if (!checkPhotos) nextDetection = 'full';
+    else nextDetection ||= 'check';
     return;
   }
   const target = photo;
   const bodyTouchedBefore = bodyTouched;
   const nameBefore = vehicleName.value.trim();
-  const setBefore = [photo, ...references].map((file) => photoUrls.get(file)).join(',');
+  const photoSet = () => photos.map((file) => photoUrls.get(file)).join(',');
+  const setBefore = photoSet();
+  const readCurrentPhotos = () => {
+    if (!photo) return;
+    if (needsFullRead()) nextDetection = 'full';
+    else nextDetection ||= 'check';
+  };
   const button = byId('detect-vehicle');
   const help = byId('vehicle-help');
   const rendersBefore = renderStarts;
@@ -1354,29 +1409,33 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     const result = await response.json().catch(() => null);
     if (result) lab?.dispatchEvent(new CustomEvent('decision-run', { detail: { ...result, checkPhotos } }));
     if ([401, 403].includes(response.status)) void engineMode.refresh();
-    if (!response.ok || !result) throw new Error(result?.error || 'The car could not be recognized.');
+    if (!response.ok || !result) throw Object.assign(new Error(result?.error || 'The car could not be recognized.'), { status: response.status });
 
     applyDetectedAngles(sent, result.angles);
     if (checkPhotos) {
-      const setNow = [photo, ...references].map((file) => photoUrls.get(file)).join(',');
-      if (setBefore !== setNow) return;
+      if (setBefore !== photoSet()) return;
+      const wasMismatch = photosMismatch;
       photosMismatch = sameModelVerdict(result?.sameModel);
       platesSeen = typeof result?.plates === 'string' ? result.plates : null;
       roofSeen = typeof result?.roof === 'string' ? result.roof : null;
       tintSeen = typeof result?.tint === 'string' ? result.tint : null;
+      rememberTrim(result);
       if (photosMismatch) {
         vehicleCombobox.hideSuggestions();
         help.classList.add('error');
         help.textContent = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
-      } else if (help.classList.contains('error')) {
+      } else if (wasMismatch && help.classList.contains('error')) {
         help.classList.remove('error');
         help.textContent = '';
       }
       return;
     }
 
-    if (target !== photo) {
-      help.textContent = 'The photo changed. Use Detect from photo to read the new one.';
+    // The photo this answer came from is gone: read the current ones instead. Another main photo of the
+    // same set is still the same car.
+    if (!photos.includes(target)) {
+      help.textContent = '';
+      readCurrentPhotos();
       return;
     }
     if (renderStarts !== rendersBefore) {
@@ -1391,10 +1450,12 @@ async function detectVehicle({ checkPhotos = false } = {}) {
       updateProfileArt();
     }
     vehicleCombobox.setDetectedOptions(result);
-    photosMismatch = sameModelVerdict(result.sameModel);
+    // A verdict on another set says nothing about this one; the change already queued its own check.
+    if (setBefore === photoSet()) photosMismatch = sameModelVerdict(result.sameModel);
     if (typeof result.plates === 'string') platesSeen = result.plates;
     if (typeof result.roof === 'string') roofSeen = result.roof;
     if (typeof result.tint === 'string') tintSeen = result.tint;
+    rememberTrim(result);
 
     const rival = Array.isArray(result.alternatives) && result.alternatives.length ? Number(result.alternatives[0].probability) || 0 : 0;
     const mismatchNote = 'Different car models in the photo set. Fix the set, or keep the photos if they show the same car.';
@@ -1412,7 +1473,10 @@ async function detectVehicle({ checkPhotos = false } = {}) {
         vehicleCombobox.askForModel(result);
       }
     } else {
-      if (vehicleName.value.trim() === nameBefore) vehicleName.value = result.vehicle.slice(0, MAX_VEHICLE_NAME);
+      if (vehicleName.value.trim() === nameBefore) {
+        vehicleName.value = result.vehicle.slice(0, MAX_VEHICLE_NAME);
+        vehicleTyped = false;
+      }
       vehicleDetected = true;
       vehicleExpanded = photosMismatch || !result.model;
       refreshView();
@@ -1430,8 +1494,16 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     }
   } catch (error) {
     releaseDetectedAngles(sent);
-    if (checkPhotos) return;
+    if (checkPhotos || !photos.includes(target)) {
+      if (!checkPhotos) {
+        help.textContent = '';
+        readCurrentPhotos();
+      }
+      return;
+    }
     vehicleExpanded = true;
+    // An unknown make says nothing about the angle, the plates or the trim: read those on their own.
+    if (error.status === 422) nextDetection ||= 'check';
     vehicleCombobox.hideSuggestions();
     help.classList.add('error');
     help.textContent = error instanceof TypeError ? 'Connection lost. Check the studio server and try again.' : error.message;
@@ -1444,10 +1516,9 @@ async function detectVehicle({ checkPhotos = false } = {}) {
     }
     help.classList.remove('text-shimmer');
     updateControls();
-    if (photoCheckPending) {
-      photoCheckPending = false;
-      if (photos.length > 1 && recognitionAvailable()) void detectVehicle({ checkPhotos: true });
-    }
+    const next = nextDetection;
+    nextDetection = '';
+    if (next) void detectVehicle({ checkPhotos: next === 'check' });
   }
 }
 
@@ -1462,6 +1533,7 @@ byId('keep-photos').addEventListener('click', () => {
   updateControls();
 });
 vehicleName.addEventListener('input', () => {
+  vehicleTyped = Boolean(vehicleName.value.trim());
   vehicleCombobox.hideSuggestions();
   updateVehicleSummary();
   updateVehicleTools();
@@ -1540,7 +1612,9 @@ function startFromScratch() {
   angleUnread.clear();
   photosMismatch = false;
   photosOverride = false;
-  platesSeen = roofSeen = tintSeen = null;
+  nextDetection = '';
+  unreadPhotos = false;
+  forgetCarFacts();
   cachedLayout = null;
   photoInput.value = '';
   byId('more-photos').value = '';
@@ -1591,7 +1665,11 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('history-apply-build', (event) => {
   const parts = event.detail?.parts;
-  if (!parts || rendering) return;
+  if (!parts) return;
+  if (rendering) {
+    event.detail.result = 'busy';
+    return;
+  }
   let applied = true;
   restoreBuild(() => {
     for (const category of categories) {
@@ -1608,7 +1686,7 @@ document.addEventListener('history-apply-build', (event) => {
       }
     }
   });
-  event.detail.applied = applied;
+  event.detail.result = applied ? 'applied' : 'partial';
 });
 
 // ---- Render progress & submission -------------------------------------------------------
@@ -1682,7 +1760,7 @@ build.addEventListener('submit', async (event) => {
   for (const category of categories) request.set(category.id, build.elements[category.id].value);
   request.set('output', output);
   request.set('body', bodyStyle.value);
-  for (const [field, value] of [['plates', platesSeen], ['roof', roofSeen], ['tint-seen', tintSeen]]) {
+  for (const [field, value] of [['plates', platesSeen], ['roof', roofSeen], ['tint-seen', tintSeen], ['mirrors', mirrorsSeen], ['sills', sillsSeen]]) {
     if (value) request.set(field, value);
   }
   request.set('vehicle', vehicleName.value);
@@ -1693,6 +1771,8 @@ build.addEventListener('submit', async (event) => {
 
   const signature = buildSignature();
   const parts = currentParts();
+  const fitted = fittedParts();
+  const final = planMode();
   const madeFrom = { url: sourceUrl, key: photoKey() };
   rendering = true;
   if (!applyingFixes) inspection.resetCheck();
@@ -1701,6 +1781,7 @@ build.addEventListener('submit', async (event) => {
   let progress;
   let corrected = false;
   let renderedBlob = null;
+  let checkContext = null;
 
   try {
     const id = crypto.randomUUID?.() ?? `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
@@ -1714,7 +1795,10 @@ build.addEventListener('submit', async (event) => {
     const plan = originalScene ? null : viewPlan();
     if (plan?.error) throw new Error(plan.error);
     const shown = shownAngles(plan);
-    if (shown) request.set('rear-visible', shown.some((angleId) => REAR_ANGLES.has(angleId)) ? 'on' : 'off');
+    if (shown) {
+      request.set('rear-visible', shown.some((angleId) => REAR_ANGLES.has(angleId)) ? 'on' : 'off');
+      if (shown.every((angleId) => angleId === 'front')) request.set('front-only', 'on');
+    }
     const panelsList = originalScene ? null : sourcePanels(plan);
     const angles = panelsList ? selectedAngles() : [];
 
@@ -1734,6 +1818,16 @@ build.addEventListener('submit', async (event) => {
     for (const reference of references) {
       request.append(angles.includes(reference) ? 'angle' : 'reference', await imageForEdit(reference, supportsWebp));
     }
+
+    const visible = fitted.filter(({ category }) => !hiddenInView(category, shown));
+    checkContext = {
+      source: layout ?? photo,
+      final,
+      plates: platesSeen,
+      // Studio names such as Alpine or Rosso mean nothing to the decision model: send the plain color.
+      build: visible.map(({ category, option }) => `${category.label}: ${option.brief ?? option.label.replace('Your product', 'the client\'s own product')}`).join(', '),
+      parts: visible.map(({ category }) => ({ label: category.label }))
+    };
 
     const imageCount = (layout ? 1 : 0) + 1 + references.length;
     const sent = productUploads.getAssignedProducts();
@@ -1762,6 +1856,7 @@ build.addEventListener('submit', async (event) => {
     corrected = applyingFixes;
     void saveRender(blob, response.headers, {
       output,
+      final,
       vehicle: String(request.get('vehicle')).trim(),
       parts: { ...parts }
     }).catch(() => {
@@ -1799,7 +1894,7 @@ build.addEventListener('submit', async (event) => {
     stageZoom.syncCompareAlignment();
     if (applyingFixes) inspection.finishCorrection(corrected);
     updateControls(message);
-    if (renderedBlob) void inspection.checkRender(renderedBlob);
+    if (renderedBlob) void inspection.checkRender(renderedBlob, checkContext);
   }
 });
 
@@ -1816,4 +1911,5 @@ const engineMode = createEngineMode((status) => {
     build.dispatchEvent(new Event('engine-mode-change'));
   }
   updateControls();
+  if (unreadPhotos && recognitionAvailable() && !rendering) void detectVehicle({ checkPhotos: !needsFullRead() });
 });

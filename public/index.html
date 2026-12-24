@@ -65,14 +65,14 @@
         <button type="button" class="icon-button" id="undo" disabled title="Undo part change (Ctrl+Z)" aria-label="Undo part change"><svg class="icon"><use href="#i-undo"/></svg></button>
         <button type="button" class="icon-button" id="redo" disabled title="Redo part change (Ctrl+Shift+Z)" aria-label="Redo part change"><svg class="icon"><use href="#i-redo"/></svg></button>
         <button type="button" class="icon-button" id="open-render-history" aria-haspopup="dialog" aria-label="Render history" title="Render history"><svg class="icon"><use href="#i-renders"/></svg></button>
-        <button type="button" class="ghost-button" id="start-fresh" disabled title="Clear all photos, mods, and renders to start from scratch"><svg class="icon"><use href="#i-reset"/></svg>Start from scratch</button>
+        <button type="button" class="ghost-button" id="start-fresh" disabled aria-label="Start from scratch" title="Clear all photos, mods, and renders to start from scratch"><svg class="icon"><use href="#i-reset"/></svg><span class="long">Start from scratch</span><span class="short">New</span></button>
       </div>
       <div class="topbar-end">
         <button type="button" class="ghost-button" id="present" title="Show the image full screen for the client"><svg class="icon"><use href="#i-present"/></svg>Present</button>
         <span class="divider" aria-hidden="true"></span>
         <p class="engine-status checking" id="engine-status" role="status"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><i class="orbital" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span class="text-shimmer">Checking…</span></p>
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="true" title="Switch theme">
-          <span class="visually-hidden" id="theme-label">Dark mode</span>
+        <button type="button" class="theme-toggle" id="theme-toggle" title="Switch theme">
+          <span class="visually-hidden" id="theme-label">Switch theme</span>
           <svg class="icon sun" aria-hidden="true"><use href="#i-sun"/></svg>
           <svg class="icon moon" aria-hidden="true"><use href="#i-moon"/></svg>
         </button>
@@ -181,7 +181,7 @@
             <p><strong>Load the car photos</strong></p>
             <p>Drop up to 4 angles here or browse your files. Front 3/4 works best.</p>
             <label for="photo" class="empty-cta"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Load photos</span></label>
-            <p class="empty-note">Everything you render stays in this browser.</p>
+            <p class="empty-note">Photos go to the image service. Renders stay in this browser.</p>
           </div>
         </div>
         <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
@@ -205,14 +205,14 @@
             <button type="button" id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
           </div>
           <a id="download" class="float-button" download="pitlane-studio-render.png" aria-disabled="true"><svg class="icon"><use href="#i-download"/></svg>Download</a>
-          <button type="button" class="float-button" id="fit" aria-pressed="false" hidden title="Fill the frame or fit the whole image">Fit</button>
+          <button type="button" class="float-button" id="fit" aria-pressed="false" hidden title="Fill the frame, cropping the edges of the image">Fill</button>
           <button type="button" class="float-button square" id="fullscreen" title="Full screen" aria-label="Full screen"><svg class="icon"><use href="#i-fullscreen"/></svg></button>
         </div>
       </div>
 
       <section class="panel summary-panel" aria-labelledby="summary-title">
         <div class="panel-title">
-          <h2 id="summary-title"><span class="inspection-dot" id="inspection-dot" hidden></span>Build summary <span class="muted" id="summary-empty">Stock — no parts fitted</span></h2>
+          <h2 id="summary-title"><span class="inspection-dot" id="inspection-dot" hidden></span>Build summary <span class="muted" id="summary-empty">Stock, no parts fitted</span></h2>
           <div class="summary-actions">
             <button type="button" class="link-button" id="copy-build" hidden><svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="icon icon-done" aria-hidden="true"><use href="#i-check"/></svg><span>Copy</span></button>
             <button type="button" class="link-button" id="summary-all" aria-expanded="false" hidden><span>View all</span><svg class="icon"><use href="#i-chevron-right"/></svg></button>

@@ -45,16 +45,28 @@ export async function foundryAccessStatus() {
   return relayStatus(await savedAccess());
 }
 
+// Errors carry the HTTP status the studio answers with, so the reason reaches the user.
+function accessError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
 async function sendAccessRequest(name) {
   const status = await foundryAccessStatus();
   if (['approved', 'pending', 'offline'].includes(status.state)) return status;
-  const response = await fetch(`${foundryRelay}/api/access/request`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
-    redirect: 'error', signal: AbortSignal.timeout(15_000)
-  });
-  if (!response.ok) throw new Error(response.status === 429 ? 'Too many approval requests. Try again later.' : 'The Foundry approval service could not accept this request.');
-  const { token, state, requestId } = await response.json();
-  if (typeof token !== 'string' || typeof requestId !== 'string' || state !== 'pending') throw new Error('The approval service returned an invalid response.');
+  let response;
+  try {
+    response = await fetch(`${foundryRelay}/api/access/request`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+      redirect: 'error', signal: AbortSignal.timeout(15_000)
+    });
+  } catch {
+    throw accessError(502, 'The Foundry approval service could not be reached. Check the connection and try again.');
+  }
+  if (response.status === 429) throw accessError(429, 'Too many approval requests. Try again later.');
+  if (response.status === 400) throw accessError(400, 'The Foundry approval service did not accept this name. Try another one.');
+  if (!response.ok) throw accessError(502, 'The Foundry approval service could not accept this request. Try again later.');
+  const { token, state, requestId } = await response.json().catch(() => ({}));
+  if (typeof token !== 'string' || typeof requestId !== 'string' || state !== 'pending') throw accessError(502, 'The approval service returned an invalid response.');
   await mkdir(dirname(accessFile), { recursive: true });
   const temporary = `${accessFile}.${randomUUID()}.part`;
   try {
